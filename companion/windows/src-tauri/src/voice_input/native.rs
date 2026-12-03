@@ -395,9 +395,55 @@ fn run(
     if fs::metadata(&path).map_err(|_| "speech_uncertain")?.len() > 256 * 1024 {
         return Err("speech_uncertain".into());
     }
-    let started = Instant::now();
-    let result = transcript(&fs::read(path).map_err(|_| "speech_uncertain")?);
-    timings.transcript_validation_ms = Some(started.elapsed().as_millis() as u64);
+    let validation_started = Instant::now();
+    let result = transcript(&fs::read(&path).map_err(|_| "speech_uncertain")?);
+    timings.transcript_validation_ms = Some(validation_started.elapsed().as_millis() as u64);
+    if !retry_codex_hint(language, samples.len(), result.as_ref().err().map(String::as_str))
+        || request.cancelled.load(Ordering::SeqCst)
+        || !crate::voice::session_unlocked()
+        || !memory_ready(available_memory())
+    {
+        return result;
+    }
+
+    // Reuse only this request's PCM, locally, and preserve the original result
+    // unless the second decode passes the same confidence check.
+    let retry_output = files.0.join("codex-hint");
+    let Some(output_arg) = args.last_mut() else {
+        return result;
+    };
+    *output_arg = retry_output.to_string_lossy().into_owned();
+    args.extend(["--prompt".into(), "Novo, Codex.".into()]);
+    let retry = crate::project_work::process::run_guarded_diagnostics(
+        &resources.join("whisper-cli.exe"),
+        &args,
+        Some(&resources),
+        12,
+        64 * 1024,
+        request.cancelled.clone(),
+    );
+    timings.process_ms = Some(started.elapsed().as_millis() as u64);
+    if request.cancelled.load(Ordering::SeqCst) || !crate::voice::session_unlocked() {
+        return Err("cancelled".into());
+    }
+    let Ok((output, _)) = retry else {
+        return result;
+    };
+    if !output.success {
+        return result;
+    }
+    let retry_json = retry_output.with_extension("json");
+    if !fs::metadata(&retry_json).is_ok_and(|metadata| metadata.len() <= 256 * 1024) {
+        return result;
+    }
+    if let Ok(recovered) = fs::read(retry_json)
+        .map_err(|_| "speech_uncertain".to_string())
+        .and_then(|bytes| transcript(&bytes))
+    {
+        if exact_codex_draft(&recovered) {
+            return Ok(recovered);
+        }
+    }
     result
 }
 

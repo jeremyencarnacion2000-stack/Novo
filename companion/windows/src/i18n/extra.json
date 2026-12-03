@@ -3747,10 +3747,10 @@
    "ru": "Недостаточно свободной памяти для локального распознавания. Закройте другие приложения и повторите попытку.",
    "id": "Memori bebas tidak cukup untuk pengenalan lokal. Tutup aplikasi lain lalu coba lagi."
   },
-  "I could not understand that clearly. Please try again.": {
+  "I heard you, but the transcription was not clear enough. Try a short phrase closer to the microphone.": {
    "zh-Hans": "没有听清楚，请重试。",
    "hi": "मैं ठीक से समझ नहीं पाया। कृपया फिर कोशिश करें।",
-   "es": "No pude entenderlo con claridad. Inténtalo de nuevo.",
+   "es": "Detecté tu voz, pero no pude transcribirla con confianza. Prueba una frase corta más cerca del micrófono.",
    "ar": "لم أتمكن من فهم ذلك بوضوح. حاول مرة أخرى.",
    "fr": "Je n’ai pas bien compris. Veuillez réessayer.",
    "bn": "আমি স্পষ্টভাবে বুঝতে পারিনি। আবার চেষ্টা করুন।",

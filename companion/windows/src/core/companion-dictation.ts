@@ -20,7 +20,7 @@ export function dictationMessage(code:DictationError):string {
     case 'failed': return t("Voice dictation failed. Try again.");
     case 'memory': return t("Not enough free memory for local speech. Close other apps and try again.");
     case 'resources': return t("Local speech files are missing or damaged. Reinstall Novo Companion.");
-    case 'uncertain': return t("I could not understand that clearly. Please try again.");
+    case 'uncertain': return t("I heard you, but the transcription was not clear enough. Try a short phrase closer to the microphone.");
     case 'disabled': return t("Voice input is off. Choose an input mode in Settings → Assistant.");
     case 'busy': return t("Another microphone request is still stopping. Try again in a moment.");
     case 'session': return t("Voice stopped because Windows is locked or unavailable.");

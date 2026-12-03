@@ -129,7 +129,7 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
     h('div',{class:'row'},h('label',{text:t("Voice input")}),inputMode),
     localLanguage,
     h('label',{class:'row'},wake,h('span',{text:'Activar al decir «Novo»'})),
-    h('p',{class:'hint',text:'Activación experimental con el Companion plegado. Di «Novo», espera la señal y luego dicta. El texto queda en el borrador.'}),
+    h('p',{class:'hint',text:'Solo con Cuenta Novo y dictado local: pliega el Companion, di «Novo» y espera la señal antes de hablar. Si no se activa, abre el chat y usa el micrófono. El texto queda en el borrador.'}),
     h('p',{class:'hint',text:t("Local dictation starts only when you press the microphone. Review the text before sending. Audio stays on this PC; low memory stops recognition.")}),cloudConsent,
     h('label',{class:'row'},spokenReplies,h('span',{text:t("Read replies aloud")})),
     h('div',{class:'row'},h('label',{text:'Voz de Novo'}),localVoice),localVoiceStatus,

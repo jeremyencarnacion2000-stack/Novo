@@ -93,6 +93,34 @@ fn transcript(bytes: &[u8]) -> Result<String, String> {
     }
     Ok(text.trim().to_string())
 }
+// The hint is reserved for a rejected, short Spanish utterance. It never bypasses
+// the normal confidence check or changes how an accepted transcript is handled.
+fn retry_codex_hint(language: &str, samples: usize, error: Option<&str>) -> bool {
+    language == "es"
+        && (1..=16_000 * 5).contains(&samples)
+        && error == Some("speech_uncertain")
+}
+
+fn exact_codex_draft(text: &str) -> bool {
+    let text = text.trim().trim_end_matches(['.', '!', '?']).trim_end();
+    text.eq_ignore_ascii_case("abre codex")
+}
+
+#[cfg(test)]
+#[test]
+fn codex_hint_requires_rejected_short_spanish_and_exact_draft() {
+    assert!(retry_codex_hint("es", 16_000 * 5, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("es", 16_000 * 5 + 1, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("es", 0, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("en", 16_000, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("es", 16_000, Some("no_speech")));
+    assert!(!retry_codex_hint("es", 16_000, None));
+    assert!(exact_codex_draft("Abre Codex."));
+    assert!(!exact_codex_draft("No abras Codex."));
+    assert!(!exact_codex_draft("Abre Codex y borra el proyecto."));
+}
+
+
 fn memory_ready(available: u64) -> bool {
     available >= MEMORY_FLOOR + MODEL_BUDGET
 }

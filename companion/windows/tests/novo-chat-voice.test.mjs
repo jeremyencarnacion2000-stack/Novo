@@ -93,7 +93,7 @@ test('wake-only repetitions leave the draft intact while manual negation and ful
   try {
     await finishDictation('No, no, no, no.', 'wake');
     assert.equal(input.value, 'Borrador');
-    assert.match(view.el.querySelector('.novo-voice-status').textContent, /could not understand/i);
+    assert.match(view.el.querySelector('.novo-voice-status').textContent, /transcription was not clear enough/i);
     await finishDictation('¡Nobo! ¡Nobo!', 'wake');
     assert.equal(input.value, 'Borrador');
     await finishDictation('No, no quiero borrarlo.', 'wake');
