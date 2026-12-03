@@ -72,7 +72,7 @@ test('Novo uses native local dictation without granting cloud consent', async ()
   } finally {view.dispose();State.settings.voiceInputMode='cloud';}
 });
 
-test('wake-only repetitions leave the draft intact while manual negation and full phrases are kept', async () => {
+test('looped dictation leaves the draft intact while normal negation and full phrases are kept', async () => {
   const originalSettings = State.settings;
   const originalView = State.view;
   State.settings = { ...DEFAULT_SETTINGS, voiceWakeEnabled: true, voiceInputMode: 'local' };
@@ -98,6 +98,12 @@ test('wake-only repetitions leave the draft intact while manual negation and ful
     assert.equal(input.value, 'Borrador');
     await finishDictation('No, no quiero borrarlo.', 'wake');
     assert.equal(input.value, 'Borrador No, no quiero borrarlo.');
+    input.value = 'Borrador original';
+    await finishDictation('No, no, no, no, no, no, no, no, no, no, no.', 'manual');
+    assert.equal(input.value, 'Borrador original');
+    assert.match(view.el.querySelector('.novo-voice-status').textContent, /transcription was not clear enough/i);
+    await finishDictation('Abre Codex', 'manual');
+    assert.equal(input.value, 'Borrador original Abre Codex');
     input.value = '';
     await finishDictation('No, no.', 'manual');
     assert.equal(input.value, 'No, no.');

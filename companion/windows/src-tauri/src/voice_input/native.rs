@@ -266,7 +266,7 @@ fn resources(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 struct Files(PathBuf);
 impl Drop for Files {
     fn drop(&mut self) {
-        for name in ["recording.wav", "result.json"] {
+        for name in ["recording.wav", "result.json", "codex-hint.json"] {
             let _ = fs::remove_file(self.0.join(name));
         }
         let _ = fs::remove_dir(&self.0);
@@ -640,6 +640,18 @@ fn record(
 mod physical_acceptance {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn request_cleanup_removes_retry_output() {
+        let path = std::env::temp_dir().join(format!("novo-voice-cleanup-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&path).unwrap();
+        let files = Files(path.clone());
+        for name in ["recording.wav", "result.json", "codex-hint.json"] {
+            fs::write(path.join(name), b"synthetic").unwrap();
+        }
+        drop(files);
+        assert!(!path.exists());
+    }
 
     #[test]
     fn ready_chunks_preserve_fifo_and_partial_tail_without_padding() {
