@@ -8,12 +8,7 @@ mod workspace;
 
 use std::{path::Path, process::Command};
 
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ResumeLaunchReceipt {
-    /// Process creation is observable; whether the CLI opened the session is not.
-    pub state: &'static str,
-}
+pub(crate) use codex::ResumeLaunchReceipt;
 
 pub(crate) fn codex_chat_model() -> Result<String, String> {
     Ok(codex::detect_chatgpt()?.model)
