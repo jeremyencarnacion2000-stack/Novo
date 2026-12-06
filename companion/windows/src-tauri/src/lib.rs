@@ -6,6 +6,7 @@ mod agents;
 mod chat;
 mod companion;
 mod codex_context;
+mod codex_sessions;
 mod novo_account;
 mod novo_chat;
 mod claude;
@@ -480,6 +481,32 @@ fn codex_chat_reset(chat: State<'_, chat::CodexChat>) {
     chat.reset();
 }
 
+/// Open a user-confirmed Codex CLI session by exact UUID, with no initial prompt.
+#[tauri::command]
+fn codex_session_resume_check(session_id: String) -> Result<(), String> {
+    codex_sessions::workspace_for(&session_id).map(|_| ())
+}
+
+#[tauri::command]
+fn codex_resume_session(session_id: String) -> Result<project_work::ResumeLaunchReceipt, String> {
+    // A syntactically valid UUID is not proof that this device observed the
+    // session. Never fall back to a recent session or an arbitrary workspace.
+    let workspace = codex_sessions::workspace_for(&session_id)?;
+    #[cfg(windows)]
+    {
+        let cli = platform::codex_candidates()
+            .into_iter()
+            .next()
+            .ok_or("runtime_unavailable")?;
+        project_work::codex_resume_launch(&cli, &session_id, &workspace)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = workspace;
+        Err("unsupported_sandbox".into())
+    }
+}
+
 /// The models a provider offers, for the picker in the chat view. Only asked
 /// once the user picked that provider, and only with its key or address.
 #[tauri::command]
@@ -790,6 +817,8 @@ pub fn run() {
             chat_send,
             codex_chat_send,
             codex_chat_reset,
+            codex_session_resume_check,
+            codex_resume_session,
             chat_models,
             local_connect,
             local_set_key,

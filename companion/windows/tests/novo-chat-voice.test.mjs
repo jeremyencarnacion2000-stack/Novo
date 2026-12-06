@@ -224,3 +224,69 @@ test("unsupported speech recognition explains why dictation cannot start", () =>
     if (descriptor) Object.defineProperty(globalThis, "SpeechRecognition", descriptor);
   }
 });
+
+test("pausing wake invalidates a late positive result before a resumed detector starts", async () => {
+  const originalInvoke = internals.invoke;
+  const originalSettings = State.settings;
+  const originalPaused = State.paused;
+  const originalMode = State.mode;
+  const originalPendingApproval = State.pendingApproval;
+  const originalStateOverride = State.stateOverride;
+  const waits = new Map();
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  let opened = 0;
+  calls.length = 0;
+  State.settings = { ...DEFAULT_SETTINGS, voiceWakeEnabled: true, voiceInputMode: 'local', chatProvider: 'anthropic' };
+  State.paused = false;
+  State.mode = 'compact';
+  State.pendingApproval = null;
+  State.stateOverride = null;
+  internals.invoke = (command, args) => {
+    if (command === 'voice_wake_wait') {
+      calls.push([command, args]);
+      let resolve;
+      const promise = new Promise(done => { resolve = done; });
+      waits.set(args.requestId, { resolve });
+      return promise;
+    }
+    return originalInvoke(command, args);
+  };
+  try {
+    registerVoiceWake(() => { opened++; });
+    await flush();
+    const firstId = calls.find(([name]) => name === 'voice_wake_wait')?.[1].requestId;
+    assert.ok(firstId, 'the enabled detector starts a native wait');
+
+    State.paused = true;
+    State.notify();
+    State.notify();
+    await flush();
+    assert.deepEqual(calls.filter(([name]) => name === 'voice_wake_cancel').map(([, args]) => args.requestId), [firstId], 'pausing requests native cancellation exactly once');
+
+    State.paused = false;
+    State.notify();
+    await flush();
+    assert.equal(calls.filter(([name]) => name === 'voice_wake_wait').length, 1, 'resuming waits for the cancelled native capture to finish');
+
+    waits.get(firstId).resolve(true);
+    await flush();
+    assert.equal(opened, 0, 'the late positive result from before the pause is ignored');
+    assert.equal(calls.some(([name]) => name === 'voice_input_start'), false, 'a stale wake never starts dictation');
+
+    const ids = calls.filter(([name]) => name === 'voice_wake_wait').map(([, args]) => args.requestId);
+    assert.equal(ids.length, 2, 'a fresh native wait starts after the cancelled one has settled');
+    assert.notEqual(ids[1], firstId);
+
+    waits.get(ids[1]).resolve(false);
+    await flush();
+    window.dispatchEvent(new Event('beforeunload'));
+  } finally {
+    window.dispatchEvent(new Event('beforeunload'));
+    internals.invoke = originalInvoke;
+    State.settings = originalSettings;
+    State.paused = originalPaused;
+    State.mode = originalMode;
+    State.pendingApproval = originalPendingApproval;
+    State.stateOverride = originalStateOverride;
+  }
+});

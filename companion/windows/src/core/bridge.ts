@@ -84,6 +84,12 @@ export const Bridge = {
   openSession: (sessionId: string | null, path: string | null) =>
     call<boolean>("open_session", { sessionId, path }),
 
+  /** Reopens one exact Codex CLI session by UUID; it does not send a prompt. */
+  checkCodexSessionResume: (sessionId: string) =>
+    callOrThrow<void>("codex_session_resume_check", { sessionId }),
+  codexResumeSession: (sessionId: string) =>
+    callOrThrow<{ state: "launched_unverified" }>("codex_resume_session", { sessionId }),
+
   /** The Claude desktop app, for the Claude Desktop pill (Windows only). */
   openClaudeDesktop: () => call<boolean>("open_claude_desktop"),
 

@@ -5,6 +5,8 @@ export const NOVO_WAKE_EVENT = 'novo-start-wake-dictation'
 
 export function registerVoiceWake(openChat: () => void) {
   let pending: string | null = null
+  let pendingDone: Promise<void> | null = null
+  let cancelling: Promise<void> | null = null
   let retry: ReturnType<typeof setTimeout> | undefined
   let stopped = false
 
@@ -16,13 +18,28 @@ export function registerVoiceWake(openChat: () => void) {
     if (!enabled()) {
       clearTimeout(retry)
       retry = undefined
-      if (pending) void Bridge.voiceWakeCancel(pending).catch(() => {})
+      const cancelled = pending
+      pending = null
+      if (cancelled) {
+        const completed = pendingDone ?? Promise.resolve()
+        pendingDone = null
+        const cancellation = Promise.all([
+          Bridge.voiceWakeCancel(cancelled).catch(() => {}),
+          completed,
+        ]).then(() => undefined)
+        cancelling = cancellation
+        void cancellation.then(() => {
+          if (cancelling !== cancellation) return
+          cancelling = null
+          if (enabled()) sync()
+        })
+      }
       return
     }
-    if (pending || retry) return
+    if (pending || retry || cancelling) return
     const id = crypto.randomUUID()
     pending = id
-    void Bridge.voiceWakeWait(id).then(detected => {
+    const completion = Bridge.voiceWakeWait(id).then(detected => {
       if (!detected || !enabled() || pending !== id) return
       openChat()
       if (!stopped && !State.paused && State.mode === 'expanded' && State.view === 'prompt'
@@ -30,11 +47,14 @@ export function registerVoiceWake(openChat: () => void) {
         window.dispatchEvent(new Event(NOVO_WAKE_EVENT))
       }
     }).catch(() => {
-      if (enabled()) retry = setTimeout(() => { retry = undefined; sync() }, 8_000)
+      if (pending === id && enabled()) retry = setTimeout(() => { retry = undefined; sync() }, 8_000)
     }).finally(() => {
-      if (pending === id) pending = null
+      if (pending !== id) return
+      pending = null
+      pendingDone = null
       if (enabled() && !retry) retry = setTimeout(() => { retry = undefined; sync() }, 250)
     })
+    pendingDone = completion.then(() => undefined)
   }
   const unsubscribe = State.subscribe(sync)
   window.addEventListener('beforeunload', () => { stopped = true; unsubscribe(); sync() }, { once: true })

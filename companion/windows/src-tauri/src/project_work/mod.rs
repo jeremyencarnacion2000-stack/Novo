@@ -6,12 +6,35 @@ mod protocol;
 mod transport;
 mod workspace;
 
+use std::{path::Path, process::Command};
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ResumeLaunchReceipt {
+    /// Process creation is observable; whether the CLI opened the session is not.
+    pub state: &'static str,
+}
+
 pub(crate) fn codex_chat_model() -> Result<String, String> {
     Ok(codex::detect_chatgpt()?.model)
 }
 
 pub(crate) fn codex_chat_answer(prompt: String, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<String, String> {
     codex::chat_answer(&codex::detect_chatgpt()?, &prompt, cancel)
+}
+
+pub(crate) fn codex_resume_args(session_id: &str) -> Result<Vec<String>, String> {
+    codex::resume_args(session_id)
+}
+
+pub(crate) fn codex_resume_launch(
+    cli: &Path,
+    session_id: &str,
+    workspace: &Path,
+) -> Result<ResumeLaunchReceipt, String> {
+    codex::launch_resume_with(cli, session_id, workspace, |executable, args, cwd| {
+        Command::new(executable).args(args).current_dir(cwd).spawn().map(|_| ())
+    })
 }
 
 use protocol::Claim;
