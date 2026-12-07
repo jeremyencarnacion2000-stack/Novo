@@ -21,7 +21,7 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
   inputMode.value=settings.voiceInputMode??'local';
   const inputLanguage=h('select',{'aria-label':t('Idioma del dictado local'),'aria-describedby':'novo-local-dictation-language-help'},h('option',{value:'auto',text:t('Automático')}),h('option',{value:'es',text:'Español'}),h('option',{value:'en',text:'English'}));
   inputLanguage.value=settings.voiceInputLanguage??'auto';
-  const languageHelp=h('p',{id:'novo-local-dictation-language-help',class:'hint',text:t('Automatic language detection can take longer. If you dictate in Spanish, choose Español to skip that detection. Your transcript stays in the draft until you send it.')});
+  const languageHelp=h('p',{id:'novo-local-dictation-language-help',class:'hint',text:t("Automatic language detection can take longer. If you dictate in Spanish, choose Español to skip that detection. Your transcript stays in the draft until you send it.")});
   const localLanguage=h('div',{hidden:inputMode.value!=='local'},h('div',{class:'row'},h('label',{text:t('Idioma del dictado local')}),inputLanguage),languageHelp);
   const cloudConsent=h('div',{hidden:inputMode.value!=='cloud'},h('label',{class:'row'},voiceConsent,h('span',{text:t('Allow')})),h('p',{class:'hint',text:t('The speech service may process audio outside Novo. Novo receives only the text you send.')}));
   const spokenReplies=h('input',{type:'checkbox',checked:settings.voiceSpokenReplies,'aria-label':t("Read replies aloud")});
