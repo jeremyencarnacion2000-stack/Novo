@@ -185,3 +185,26 @@ test('local dictation language is explicit and a failed save restores the prior 
   assert.equal(settings.voiceInputLanguage, 'es');
   assert.equal(language.value, 'es');
 });
+
+test('local dictation language help explains Auto latency and is announced by its selector', async () => {
+  const settings = { ...DEFAULT_SETTINGS };
+  let saves = 0;
+  view = novoChatSection(settings, async () => { saves++; });
+  await flush();
+  const language = view.el.find('SELECT').find(element => element.getAttribute('aria-label') === 'Idioma del dictado local');
+  const help = view.el.find('P').find(element => element.getAttribute('id') === 'novo-local-dictation-language-help');
+  assert.ok(language);
+  assert.ok(help);
+  assert.equal(language.getAttribute('aria-describedby'), 'novo-local-dictation-language-help');
+  assert.notEqual(help.hidden, true);
+  assert.match(help.textContent, /Automatic language detection can take longer/);
+  assert.equal(settings.voiceInputLanguage, 'auto');
+  assert.equal(saves, 0);
+  const { lookup } = await import('../src/i18n/i18n.ts');
+  assert.match(lookup('Automatic language detection can take longer. If you dictate in Spanish, choose Español to skip that detection. Your transcript stays in the draft until you send it.', 'es'), /La detección automática del idioma puede tardar más/);
+
+  const mode = view.el.find('SELECT').find(element => element.getAttribute('aria-label') === 'Voice input');
+  mode.value = 'off'; mode.fire('change'); await flush();
+  assert.equal(help.parentNode.hidden, true);
+  assert.equal(settings.voiceInputLanguage, 'auto');
+});

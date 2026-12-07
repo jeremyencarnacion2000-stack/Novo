@@ -19,9 +19,10 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
   const voiceConsent=h('input',{type:'checkbox',checked:settings.voiceCloudConsent,'aria-label':t('Allow'),'aria-description':t('The speech service may process audio outside Novo. Novo receives only the text you send.')});
   const inputMode=h('select',{'aria-label':t("Voice input")},h('option',{value:'local',text:t("Local · Spanish and English")}),h('option',{value:'cloud',text:t("Connected speech service")}),h('option',{value:'off',text:t("Off")}));
   inputMode.value=settings.voiceInputMode??'local';
-  const inputLanguage=h('select',{'aria-label':t('Idioma del dictado local')},h('option',{value:'auto',text:t('Automático')}),h('option',{value:'es',text:'Español'}),h('option',{value:'en',text:'English'}));
+  const inputLanguage=h('select',{'aria-label':t('Idioma del dictado local'),'aria-describedby':'novo-local-dictation-language-help'},h('option',{value:'auto',text:t('Automático')}),h('option',{value:'es',text:'Español'}),h('option',{value:'en',text:'English'}));
   inputLanguage.value=settings.voiceInputLanguage??'auto';
-  const localLanguage=h('div',{class:'row',hidden:inputMode.value!=='local'},h('label',{text:t('Idioma del dictado local')}),inputLanguage);
+  const languageHelp=h('p',{id:'novo-local-dictation-language-help',class:'hint',text:t('Automatic language detection can take longer. If you dictate in Spanish, choose Español to skip that detection. Your transcript stays in the draft until you send it.')});
+  const localLanguage=h('div',{hidden:inputMode.value!=='local'},h('div',{class:'row'},h('label',{text:t('Idioma del dictado local')}),inputLanguage),languageHelp);
   const cloudConsent=h('div',{hidden:inputMode.value!=='cloud'},h('label',{class:'row'},voiceConsent,h('span',{text:t('Allow')})),h('p',{class:'hint',text:t('The speech service may process audio outside Novo. Novo receives only the text you send.')}));
   const spokenReplies=h('input',{type:'checkbox',checked:settings.voiceSpokenReplies,'aria-label':t("Read replies aloud")});
   const wake=h('input',{type:'checkbox',checked:settings.voiceWakeEnabled,disabled:inputMode.value!=='local','aria-label':'Activar al decir Novo'});
