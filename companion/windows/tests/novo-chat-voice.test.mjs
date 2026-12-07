@@ -5,7 +5,55 @@ import { calls, emit, internals } from "./tauri.mjs";
 
 installFakeDom();
 const { buildPrompt } = await import("../src/views/chat.ts");
-const { State } = await import("../src/core/state.ts");
+const { State, DEFAULT_SETTINGS } = await import("../src/core/state.ts");
+const { Sound } = await import("../src/core/sound.ts");
+const { NOVO_WAKE_EVENT, registerVoiceWake } = await import("../src/island/voice-wake.ts");
+
+test('saying Novo opens the draft without sounding ready before native capture starts', async (testContext) => {
+  const original = internals.invoke;
+  const previous = { settings: State.settings, mode: State.mode, view: State.view };
+  const chime = testContext.mock.method(Sound, 'play', () => {});
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  calls.length = 0;
+  State.settings = { ...DEFAULT_SETTINGS, voiceWakeEnabled: true, voiceInputMode: 'local' };
+  State.mode = 'compact';
+  State.view = 'overview';
+  internals.invoke = async (cmd, args) => {
+    const result = await original(cmd, args);
+    return cmd === 'voice_wake_wait' ? true : result;
+  };
+  const view = buildPrompt(() => {});
+  const input = view.el.querySelector('.chat-input');
+  input.value = '';
+  try {
+    registerVoiceWake(() => {
+      State.mode = 'expanded';
+      State.view = 'prompt';
+      State.notify();
+    });
+    await flush();
+    assert.equal(State.view, 'prompt');
+    assert.equal(chime.mock.callCount(), 0, 'ready cue must wait for the capture event');
+    const request = calls.find(([name]) => name === 'voice_input_start');
+    assert.ok(request, 'start preparing capture without a fixed delay');
+    const requestId = request[1].requestId;
+    for (let i = 0; i < 2; i++) emit('novo-voice-input', { requestId, state: 'listening' });
+    assert.deepEqual(chime.mock.calls.map(call => call.arguments), [['voice-ready']]);
+    State.mode = 'compact';
+    State.notify();
+    await flush();
+    assert.equal(calls.filter(([name]) => name === 'voice_wake_wait').length, 1, 'folding must not open the wake detector during dictation');
+    State.mode = 'expanded';
+    emit('novo-voice-input', { requestId, state: 'finished', text: 'Abre Codex' });
+    assert.equal(input.value, 'Abre Codex');
+    assert.equal(calls.some(([name]) => name === 'novo_chat_start' || name === 'desktop_app_open'), false);
+  } finally {
+    window.dispatchEvent(new Event('beforeunload'));
+    view.dispose();
+    internals.invoke = original;
+    Object.assign(State, previous);
+  }
+});
 
 test('Novo uses native local dictation without granting cloud consent', async () => {
   calls.length=0;State.settings.voiceInputMode='local';State.settings.voiceCloudConsent=false;
@@ -22,6 +70,48 @@ test('Novo uses native local dictation without granting cloud consent', async ()
     assert.equal(input.value,'Revisar los proyectos');
     assert.equal(calls.some(([name])=>name==='novo_chat_start'),false);
   } finally {view.dispose();State.settings.voiceInputMode='cloud';}
+});
+
+test('looped dictation leaves the draft intact while normal negation and full phrases are kept', async () => {
+  const originalSettings = State.settings;
+  const originalView = State.view;
+  State.settings = { ...DEFAULT_SETTINGS, voiceWakeEnabled: true, voiceInputMode: 'local' };
+  State.view = 'prompt';
+  calls.length = 0;
+  const view = buildPrompt(() => {});
+  const input = view.el.querySelector('.chat-input');
+  input.value = 'Borrador';
+  const finishDictation = async (text, source) => {
+    if (source === 'wake') window.dispatchEvent(new Event(NOVO_WAKE_EVENT));
+    else view.el.querySelector('.novo-voice-button').fire('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const requestId = calls.findLast(([name]) => name === 'voice_input_start')?.[1].requestId;
+    assert.ok(requestId);
+    emit('novo-voice-input', { requestId, state: 'listening' });
+    emit('novo-voice-input', { requestId, state: 'finished', text });
+  };
+  try {
+    await finishDictation('No, no, no, no.', 'wake');
+    assert.equal(input.value, 'Borrador');
+    assert.match(view.el.querySelector('.novo-voice-status').textContent, /transcription was not clear enough/i);
+    await finishDictation('¡Nobo! ¡Nobo!', 'wake');
+    assert.equal(input.value, 'Borrador');
+    await finishDictation('No, no quiero borrarlo.', 'wake');
+    assert.equal(input.value, 'Borrador No, no quiero borrarlo.');
+    input.value = 'Borrador original';
+    await finishDictation('No, no, no, no, no, no, no, no, no, no, no.', 'manual');
+    assert.equal(input.value, 'Borrador original');
+    assert.match(view.el.querySelector('.novo-voice-status').textContent, /transcription was not clear enough/i);
+    await finishDictation('Abre Codex', 'manual');
+    assert.equal(input.value, 'Borrador original Abre Codex');
+    input.value = '';
+    await finishDictation('No, no.', 'manual');
+    assert.equal(input.value, 'No, no.');
+  } finally {
+    view.dispose();
+    State.settings = originalSettings;
+    State.view = originalView;
+  }
 });
 
 class FakeRecognition {
@@ -132,5 +222,71 @@ test("unsupported speech recognition explains why dictation cannot start", () =>
   } finally {
     view.dispose();
     if (descriptor) Object.defineProperty(globalThis, "SpeechRecognition", descriptor);
+  }
+});
+
+test("pausing wake invalidates a late positive result before a resumed detector starts", async () => {
+  const originalInvoke = internals.invoke;
+  const originalSettings = State.settings;
+  const originalPaused = State.paused;
+  const originalMode = State.mode;
+  const originalPendingApproval = State.pendingApproval;
+  const originalStateOverride = State.stateOverride;
+  const waits = new Map();
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+  let opened = 0;
+  calls.length = 0;
+  State.settings = { ...DEFAULT_SETTINGS, voiceWakeEnabled: true, voiceInputMode: 'local', chatProvider: 'anthropic' };
+  State.paused = false;
+  State.mode = 'compact';
+  State.pendingApproval = null;
+  State.stateOverride = null;
+  internals.invoke = (command, args) => {
+    if (command === 'voice_wake_wait') {
+      calls.push([command, args]);
+      let resolve;
+      const promise = new Promise(done => { resolve = done; });
+      waits.set(args.requestId, { resolve });
+      return promise;
+    }
+    return originalInvoke(command, args);
+  };
+  try {
+    registerVoiceWake(() => { opened++; });
+    await flush();
+    const firstId = calls.find(([name]) => name === 'voice_wake_wait')?.[1].requestId;
+    assert.ok(firstId, 'the enabled detector starts a native wait');
+
+    State.paused = true;
+    State.notify();
+    State.notify();
+    await flush();
+    assert.deepEqual(calls.filter(([name]) => name === 'voice_wake_cancel').map(([, args]) => args.requestId), [firstId], 'pausing requests native cancellation exactly once');
+
+    State.paused = false;
+    State.notify();
+    await flush();
+    assert.equal(calls.filter(([name]) => name === 'voice_wake_wait').length, 1, 'resuming waits for the cancelled native capture to finish');
+
+    waits.get(firstId).resolve(true);
+    await flush();
+    assert.equal(opened, 0, 'the late positive result from before the pause is ignored');
+    assert.equal(calls.some(([name]) => name === 'voice_input_start'), false, 'a stale wake never starts dictation');
+
+    const ids = calls.filter(([name]) => name === 'voice_wake_wait').map(([, args]) => args.requestId);
+    assert.equal(ids.length, 2, 'a fresh native wait starts after the cancelled one has settled');
+    assert.notEqual(ids[1], firstId);
+
+    waits.get(ids[1]).resolve(false);
+    await flush();
+    window.dispatchEvent(new Event('beforeunload'));
+  } finally {
+    window.dispatchEvent(new Event('beforeunload'));
+    internals.invoke = originalInvoke;
+    State.settings = originalSettings;
+    State.paused = originalPaused;
+    State.mode = originalMode;
+    State.pendingApproval = originalPendingApproval;
+    State.stateOverride = originalStateOverride;
   }
 });

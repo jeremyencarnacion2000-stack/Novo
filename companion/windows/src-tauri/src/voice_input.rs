@@ -3,6 +3,22 @@ use serde_json::Value;
 const MAX_SAMPLES: usize = 16_000 * 20;
 const MEMORY_FLOOR: u64 = 512 * 1024 * 1024;
 const MODEL_BUDGET: u64 = 400 * 1024 * 1024;
+const CAPTURE_BUFFERS: usize = 3;
+
+#[derive(Default)]
+struct CaptureOrder {
+    next: usize,
+}
+impl CaptureOrder {
+    fn take(&mut self, ready: impl Fn(usize) -> bool) -> Option<usize> {
+        if !ready(self.next) {
+            return None;
+        }
+        let index = self.next;
+        self.next = (self.next + 1) % CAPTURE_BUFFERS;
+        Some(index)
+    }
+}
 
 fn wav(samples: &[i16]) -> Result<Vec<u8>, String> {
     if samples.is_empty() || samples.len() > MAX_SAMPLES {
@@ -77,6 +93,34 @@ fn transcript(bytes: &[u8]) -> Result<String, String> {
     }
     Ok(text.trim().to_string())
 }
+// The hint is reserved for a rejected, short Spanish utterance. It never bypasses
+// the normal confidence check or changes how an accepted transcript is handled.
+fn retry_codex_hint(language: &str, samples: usize, error: Option<&str>) -> bool {
+    language == "es"
+        && (1..=16_000 * 5).contains(&samples)
+        && error == Some("speech_uncertain")
+}
+
+fn exact_codex_draft(text: &str) -> bool {
+    let text = text.trim().trim_end_matches(['.', '!', '?']).trim_end();
+    text.eq_ignore_ascii_case("abre codex")
+}
+
+#[cfg(test)]
+#[test]
+fn codex_hint_requires_rejected_short_spanish_and_exact_draft() {
+    assert!(retry_codex_hint("es", 16_000 * 5, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("es", 16_000 * 5 + 1, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("es", 0, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("en", 16_000, Some("speech_uncertain")));
+    assert!(!retry_codex_hint("es", 16_000, Some("no_speech")));
+    assert!(!retry_codex_hint("es", 16_000, None));
+    assert!(exact_codex_draft("Abre Codex."));
+    assert!(!exact_codex_draft("No abras Codex."));
+    assert!(!exact_codex_draft("Abre Codex y borra el proyecto."));
+}
+
+
 fn memory_ready(available: u64) -> bool {
     available >= MEMORY_FLOOR + MODEL_BUDGET
 }
@@ -113,6 +157,7 @@ pub async fn voice_input_start(app: tauri::AppHandle, request_id: String) -> Res
     }
     #[cfg(windows)]
     {
+        crate::voice_wake::release_microphone().await?;
         native::start(app, request_id)
     }
     #[cfg(not(windows))]
@@ -151,6 +196,23 @@ pub fn initialize() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn delayed_audio_poll_keeps_submission_order_across_buffer_wrap() {
+        let mut order = CaptureOrder::default();
+        let mut ready = [true, true, false];
+        assert_eq!(order.take(|i| ready[i]), Some(0));
+        ready[0] = false;
+        assert_eq!(order.take(|i| ready[i]), Some(1));
+        // Buffer 2 was queued first; a delayed poll also finds newer 0 and 1 ready.
+        ready = [true, true, true];
+        assert_eq!(order.take(|i| ready[i]), Some(2));
+        ready[2] = false;
+        assert_eq!(order.take(|i| ready[i]), Some(0));
+        ready[0] = false;
+        assert_eq!(order.take(|i| ready[i]), Some(1));
+        ready = [true, false, false];
+        assert_eq!(order.take(|i| ready[i]), None);
+    }
     #[test]
     fn pcm_is_bounded_and_encoded_as_mono_16khz_wav() {
         let data = wav(&[0, 32767, -32768]).unwrap();
