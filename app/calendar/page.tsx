@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import { createClientIdempotencyKey } from '@/lib/client-idempotency';
 import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, startOfMonth, endOfMonth } from 'date-fns';
 
@@ -21,6 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useCognitiveState } from '@/lib/cognitive-context';
 import { useSettings } from '@/lib/settings-context';
+import { scheduleConflicts } from '@/lib/planning/schedule';
 
 // Sources that should dim during cognitive fatigue phases
 const FATIGUE_DIM_SOURCES = ['project', 'business', 'school'];
@@ -67,17 +69,17 @@ export default function CalendarPage() {
   };
 
   // ── Fetch events ──
-  const fetchEvents = useCallback(async () => {
+  const fetchEvents = useCallback(async (silent = false) => {
     eventsRequestRef.current?.abort()
     const controller = new AbortController()
     eventsRequestRef.current = controller
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const start = startOfMonth(currentDate);
       const end   = endOfMonth(addMonths(currentDate, 1));
       const enabledSources = Object.entries(filters).filter(([, v]) => v).map(([k]) => k);
       const res = await fetch(
-        `/api/calendar/events?start=${start.toISOString()}&end=${end.toISOString()}&sources=${enabledSources.join(',')}`,
+        `/api/calendar/events?start=${start.toISOString()}&end=${end.toISOString()}&sources=${enabledSources.join(',')}&timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
         { signal: controller.signal },
       );
       if (!res.ok) throw new Error('Failed to fetch events');
@@ -96,6 +98,13 @@ export default function CalendarPage() {
   }, [currentDate, filters, toast]);
 
   useEffect(() => { fetchEvents(); }, [fetchEvents]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') void fetchEvents(true) }
+    const timer = window.setInterval(refresh, 60000)
+    window.addEventListener('focus', refresh)
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [fetchEvents])
 
   useEffect(() => () => {
     eventsRequestRef.current?.abort()
@@ -295,6 +304,15 @@ export default function CalendarPage() {
               onSearchChange={setSearchQuery}
               onSettingsClick={() => setSettingsOpen(true)}
             />
+            <Link href="/planning" className="mb-3 self-start rounded-full border px-4 py-2 text-sm">
+              Planificación y conflictos
+              {(() => {
+                const conflicts = scheduleConflicts(events.filter(e => !e.allDay).map(e => ({
+                  id: e.id, title: e.title, start: e.start, end: e.end, source: e.source,
+                }))).length
+                return conflicts > 0 ? ` · ${conflicts} superposiciones` : ''
+              })()}
+            </Link>
 
             {/* Search overlay */}
             {searchQuery && (

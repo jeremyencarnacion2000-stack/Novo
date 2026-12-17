@@ -1,19 +1,18 @@
 import { z } from 'zod'
+import { createHash } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import type { CallToolResult, ReadResourceResult } from '@modelcontextprotocol/sdk/types.js'
 import { prisma } from '@/lib/prisma'
 import { validateMcpBearerToken, wwwAuthenticateHeader } from '@/lib/mcp/auth'
-import { syncPlugin, syncAllPlugins, type PluginProvider } from '@/lib/plugins/plugin-orchestrator'
 import { isSameDay } from 'date-fns'
-import { auditMcpRead, claimMcpMutation, finishMcpAudit, recordMcpSecurityEvent, type McpActor } from '@/lib/mcp/audit'
+import { auditMcpRead, recordMcpSecurityEvent } from '@/lib/mcp/audit'
 import { rateLimit } from '@/lib/rate-limit'
-import { canTransitionRecommendation, isTerminalRecommendationState } from '@/lib/cognitive/action-state-machine'
 import { prepareMcpRequest } from '@/lib/mcp/request-guard'
-import { runAmbientTwinForUser } from '@/lib/cognitive/ambient-twin-runtime'
-import { syncTaskToCalendars } from '@/lib/task-calendar-sync'
-import { syncTaskChecklist } from '@/lib/task-checklist-sync'
-import { emitTwinSignal } from '@/lib/twin-signal'
+import { registerPlanningTools } from '@/lib/mcp/planning-tools'
+import { preparePlanningProposal, proposalPresentation, type ProposalActor } from '@/lib/mcp/planning-proposals'
+import { requiredScopesForOperation, type PlanningOperation } from '@/lib/mcp/planning-contracts'
+import { PlanningError } from '@/lib/mcp/planning-executor'
 
 export const runtime = 'nodejs'
 
@@ -28,16 +27,17 @@ function ok(text: string): CallToolResult {
   return { content: [{ type: 'text', text }] }
 }
 
-async function reconcileTaskMirrors(userId: string, task: { id: string; title: string; status: string; priority: string; dueDate: string | null }) {
-  await Promise.allSettled([
-    syncTaskToCalendars({ userId, taskId: task.id, title: task.title, dueDate: task.dueDate, priority: task.priority }),
-    syncTaskChecklist({ userId, taskId: task.id, title: task.title, status: task.status, priority: task.priority, dueDate: task.dueDate }),
-  ])
-}
-
-function buildServer(userId: string, scopes: string[], actor: McpActor) {
+function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
   const server = new McpServer({ name: 'novo-cognitive-os', version: '2.0.0' })
   const has = (scope: string) => scopes.includes(scope)
+  registerPlanningTools(server, actor, scopes)
+  const legacyPriority = (n: number) => n === 3 ? 'high' : n === 2 ? 'medium' : 'low'
+  const legacyDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T00:00:00Z' : s
+  async function prepareLegacy(operation: PlanningOperation, payload: unknown, key: string): Promise<CallToolResult> {
+    for (const scope of requiredScopesForOperation(operation)) if (!has(scope)) return insufficientScope(scope)
+    try { return ok(JSON.stringify(proposalPresentation(await preparePlanningProposal(actor, operation, payload, key)))) }
+    catch (e) { return { isError: true, content: [{ type: 'text', text: e instanceof PlanningError ? e.code : 'invalid_or_unavailable_proposal' }] } }
+  }
 
   // ── TASK TOOLS ────────────────────────────────────────────────────────────
 
@@ -52,23 +52,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
       idempotencyKey: z.string().uuid(),
     },
   }, async (args): Promise<CallToolResult> => {
-    if (!has('tasks:write')) return insufficientScope('tasks:write')
-    const claim = await claimMcpMutation({ actor, tool: 'create_task', action: 'create', resourceType: 'task', idempotencyKey: args.idempotencyKey })
-    if (claim.duplicate) return ok(JSON.stringify({ duplicate: true, taskId: claim.audit.resourceId, status: claim.audit.resultStatus }))
-    try {
-      const task = await prisma.task.create({ data: {
-        userId, title: args.title.trim(), status: 'todo',
-        priority: args.priority === 3 ? 'high' : args.priority === 2 ? 'medium' : 'low',
-        dueDate: args.dueDate, tags: '[]',
-      } })
-      await reconcileTaskMirrors(userId, task)
-      void emitTwinSignal({ userId, signal: 'task_created' }).catch(() => undefined)
-      await finishMcpAudit(claim.audit.id, { resourceId: task.id, summary: 'Task created' })
-      return ok(JSON.stringify({ taskId: task.id, status: task.status }))
-    } catch {
-      await finishMcpAudit(claim.audit.id, { summary: 'Task creation failed', failed: true, safeErrorCode: 'task_create_failed' })
-      return { isError: true, content: [{ type: 'text', text: 'Task could not be created.' }] }
-    }
+    return prepareLegacy('create_scheduled_task', { title: args.title, priority: legacyPriority(args.priority), ...(args.dueDate ? { dueDate: legacyDate(args.dueDate) } : {}) }, args.idempotencyKey)
   })
 
   server.registerTool('read_tasks', {
@@ -81,7 +65,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
     },
   }, async (args): Promise<CallToolResult> => {
     if (!has('tasks:read')) return insufficientScope('tasks:read')
-    const where: any = { userId }
+    const where: any = { userId, archivedAt: null }
     if (args.status !== 'all') where.status = args.status
     if (args.dueBefore) where.dueDate = { lte: args.dueBefore }
     const [tasks, checklistItems] = await Promise.all([
@@ -121,7 +105,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
     if (!has('tasks:read')) return insufficientScope('tasks:read')
     const [tasks, checklistItems] = await Promise.all([
       prisma.task.findMany({
-        where: { userId, status: { not: 'done' } },
+        where: { userId, archivedAt: null, status: { not: 'done' } },
         select: { id: true, title: true, status: true, priority: true, dueDate: true, updatedAt: true },
         orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }], take: args.limit,
       }),
@@ -147,18 +131,21 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
 
   server.registerTool('read_objectives', {
     title: 'Ver objetivos',
-    description: 'Consulta objetivos propios activos con su prioridad y fecha límite.',
-    inputSchema: { limit: z.number().int().min(1).max(20).optional().default(10) },
+    description: 'Consulta objetivos propios con prioridad, hitos, indicadores y progreso.',
+    inputSchema: { limit: z.number().int().min(1).max(20).optional().default(10),
+      status: z.enum(['active', 'completed', 'paused', 'all']).default('active') },
     annotations: { readOnlyHint: true },
   }, async (args): Promise<CallToolResult> => {
     if (!has('goals:read')) return insufficientScope('goals:read')
     const goals = await prisma.goal.findMany({
-      where: { userId, status: 'active' },
-      select: { id: true, title: true, priority: true, deadline: true, updatedAt: true },
-      orderBy: [{ priority: 'desc' }, { updatedAt: 'desc' }], take: args.limit,
+      where: { userId, archivedAt: null, ...(args.status === 'all' ? {} : { status: args.status }) },
+      select: { id: true, title: true, description: true, status: true, priority: true, deadline: true, progress: true, milestones: true, metrics: true, updatedAt: true },
+      orderBy: { updatedAt: 'desc' }, take: 100,
     })
-    await auditMcpRead({ actor, tool: 'read_objectives', action: 'read', resourceType: 'goal', summary: `${goals.length} objectives read` })
-    return ok(JSON.stringify({ goals, count: goals.length }))
+    const rank: Record<string, number> = { high: 0, medium: 1, low: 2 }
+    const selected = goals.sort((a, b) => (rank[a.priority] ?? 3) - (rank[b.priority] ?? 3)).slice(0, args.limit)
+    await auditMcpRead({ actor, tool: 'read_objectives', action: 'read', resourceType: 'goal', summary: `${selected.length} objectives read` })
+    return ok(JSON.stringify({ goals: selected, count: selected.length }))
   })
 
   server.registerTool('read_recommendations', {
@@ -170,7 +157,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
     if (!has('recommendations:read')) return insufficientScope('recommendations:read')
     const actions = await prisma.recommendedAction.findMany({
       where: { userId, status: { in: ['proposed', 'modified', 'accepted', 'started', 'postponed'] } },
-      select: { id: true, taskId: true, title: true, nextStep: true, status: true, estimatedMinutes: true, updatedAt: true },
+      select: { id: true, taskId: true, title: true, nextStep: true, status: true, estimatedMinutes: true, explanation: true, facts: true, inferences: true, updatedAt: true },
       orderBy: { updatedAt: 'desc' }, take: args.limit,
     })
     await auditMcpRead({ actor, tool: 'read_recommendations', action: 'read', resourceType: 'recommendation', summary: `${actions.length} recommendations read` })
@@ -187,32 +174,8 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
       idempotencyKey: z.string().uuid(),
     },
   }, async (args): Promise<CallToolResult> => {
-    if (!has('recommendations:update') || !has('activity:write')) return insufficientScope('recommendations:update')
-    const claim = await claimMcpMutation({ actor, tool: 'record_recommendation_outcome', action: args.response, resourceType: 'recommendation', idempotencyKey: args.idempotencyKey })
-    if (claim.duplicate) return ok(JSON.stringify({ duplicate: true, actionId: claim.audit.resourceId, status: claim.audit.resultStatus }))
-    const action = await prisma.recommendedAction.findFirst({ where: { id: args.actionId, userId } })
-    if (!action || !canTransitionRecommendation(action.status, args.response)) {
-      await finishMcpAudit(claim.audit.id, { summary: 'Recommendation transition rejected', failed: true, safeErrorCode: 'invalid_recommendation_transition' })
-      return { isError: true, content: [{ type: 'text', text: 'Recommendation was not found or cannot transition to that state.' }] }
-    }
-    const now = new Date()
-    const nextStatus = ['helpful', 'unhelpful', 'intrusive'].includes(args.response) ? action.status : args.response
-    await prisma.$transaction(async (tx) => {
-      await tx.recommendedAction.update({ where: { id: action.id }, data: {
-        status: nextStatus, statusAt: now, lastActor: 'mcp', responseAt: now,
-        ...(args.response === 'started' ? { startedAt: now } : {}),
-        ...(args.response === 'completed' ? { completedAt: now } : {}),
-        ...(isTerminalRecommendationState(nextStatus as any) ? { terminalReason: args.reason ?? args.response } : {}),
-      } })
-      await tx.outcomeEvent.create({ data: {
-        userId, planId: action.planId, recommendedActionId: action.id, type: args.response,
-        metadata: { actor: 'mcp', ...(args.reason ? { reason: args.reason } : {}) }, idempotencyKey: args.idempotencyKey,
-      } })
-      if (args.response === 'completed' && action.taskId) await tx.task.updateMany({ where: { id: action.taskId, userId }, data: { status: 'done' } })
-    })
-    await finishMcpAudit(claim.audit.id, { resourceId: action.id, summary: `Recommendation ${args.response}` })
-    void runAmbientTwinForUser(userId, { trigger: args.response === 'completed' ? 'task_completed' : 'agent_outcome' }).catch(() => undefined)
-    return ok(JSON.stringify({ actionId: action.id, status: nextStatus }))
+    const { idempotencyKey, ...payload } = args
+    return prepareLegacy('record_recommendation_outcome', payload, idempotencyKey)
   })
 
   server.registerTool('complete_task', {
@@ -220,19 +183,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
     description: 'Marca una tarea como completada.',
     inputSchema: { id: z.string().min(1), idempotencyKey: z.string().uuid() },
   }, async (args): Promise<CallToolResult> => {
-    if (!has('tasks:write')) return insufficientScope('tasks:write')
-    const claim = await claimMcpMutation({ actor, tool: 'complete_task', action: 'complete', resourceType: 'task', idempotencyKey: args.idempotencyKey })
-    if (claim.duplicate) return ok(JSON.stringify({ duplicate: true, taskId: claim.audit.resourceId, status: claim.audit.resultStatus }))
-    const task = await prisma.task.findFirst({ where: { id: args.id, userId }, select: { id: true, title: true, priority: true, dueDate: true, status: true } })
-    if (!task) {
-      await finishMcpAudit(claim.audit.id, { summary: 'Task not found', failed: true, safeErrorCode: 'task_not_found' })
-      return { isError: true, content: [{ type: 'text', text: 'Task not found.' }] }
-    }
-    const updated = await prisma.task.update({ where: { id: task.id }, data: { status: 'done' } })
-    await reconcileTaskMirrors(userId, updated)
-    await finishMcpAudit(claim.audit.id, { resourceId: task.id, summary: 'Task completed' })
-    void runAmbientTwinForUser(userId, { trigger: 'task_completed' }).catch(() => undefined)
-    return ok(`Tarea "${task.title}" marcada como completada.`)
+    return prepareLegacy('update_scheduled_task', { id: args.id, changes: { status: 'done' } }, args.idempotencyKey)
   })
 
   server.registerTool('start_task', {
@@ -240,19 +191,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
     description: 'Marca una tarea propia como iniciada.',
     inputSchema: { id: z.string().min(1), idempotencyKey: z.string().uuid() },
   }, async (args): Promise<CallToolResult> => {
-    if (!has('tasks:write')) return insufficientScope('tasks:write')
-    const claim = await claimMcpMutation({ actor, tool: 'start_task', action: 'start', resourceType: 'task', idempotencyKey: args.idempotencyKey })
-    if (claim.duplicate) return ok(JSON.stringify({ duplicate: true, taskId: claim.audit.resourceId, status: claim.audit.resultStatus }))
-    const task = await prisma.task.findFirst({ where: { id: args.id, userId }, select: { id: true, title: true, priority: true, dueDate: true, status: true } })
-    if (!task) {
-      await finishMcpAudit(claim.audit.id, { summary: 'Task not found', failed: true, safeErrorCode: 'task_not_found' })
-      return { isError: true, content: [{ type: 'text', text: 'Task not found.' }] }
-    }
-    const updated = await prisma.task.update({ where: { id: task.id }, data: { status: 'in-progress' } })
-    await reconcileTaskMirrors(userId, updated)
-    await finishMcpAudit(claim.audit.id, { resourceId: task.id, summary: 'Task started' })
-    void runAmbientTwinForUser(userId, { trigger: 'agent_outcome' }).catch(() => undefined)
-    return ok(JSON.stringify({ taskId: task.id, status: 'in-progress' }))
+    return prepareLegacy('update_scheduled_task', { id: args.id, changes: { status: 'in-progress' } }, args.idempotencyKey)
   })
 
   server.registerTool('update_task', {
@@ -269,25 +208,8 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
       idempotencyKey: z.string().uuid(),
     },
   }, async (args): Promise<CallToolResult> => {
-    if (!has('tasks:write')) return insufficientScope('tasks:write')
-    const claim = await claimMcpMutation({ actor, tool: 'update_task', action: 'update', resourceType: 'task', idempotencyKey: args.idempotencyKey })
-    if (claim.duplicate) return ok(JSON.stringify({ duplicate: true, taskId: claim.audit.resourceId, status: claim.audit.resultStatus }))
-    const task = await prisma.task.findFirst({ where: { id: args.id, userId }, select: { id: true } })
-    if (!task) {
-      await finishMcpAudit(claim.audit.id, { summary: 'Task not found', failed: true, safeErrorCode: 'task_not_found' })
-      return { isError: true, content: [{ type: 'text', text: 'Task not found.' }] }
-    }
-    const updates = args.updates
-    const updated = await prisma.task.update({ where: { id: task.id }, data: {
-      ...(updates.title !== undefined ? { title: updates.title.trim() } : {}),
-      ...(updates.status !== undefined ? { status: updates.status } : {}),
-      ...(updates.priority !== undefined ? { priority: updates.priority === 3 ? 'high' : updates.priority === 2 ? 'medium' : 'low' } : {}),
-      ...(updates.dueDate !== undefined ? { dueDate: updates.dueDate } : {}),
-    } })
-    await reconcileTaskMirrors(userId, updated)
-    await finishMcpAudit(claim.audit.id, { resourceId: updated.id, summary: 'Task updated' })
-    void runAmbientTwinForUser(userId, { trigger: 'agent_outcome' }).catch(() => undefined)
-    return ok(JSON.stringify({ taskId: updated.id, status: updated.status }))
+    const { priority, dueDate, ...rest } = args.updates
+    return prepareLegacy('update_scheduled_task', { id: args.id, changes: { ...rest, ...(priority !== undefined ? { priority: legacyPriority(priority) } : {}), ...(dueDate !== undefined ? { dueDate: legacyDate(dueDate) } : {}) } }, args.idempotencyKey)
   })
 
   server.registerTool('update_checklist_item', {
@@ -305,29 +227,9 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
       idempotencyKey: z.string().uuid(),
     },
   }, async (args): Promise<CallToolResult> => {
-    if (!has('tasks:write')) return insufficientScope('tasks:write')
-    const claim = await claimMcpMutation({ actor, tool: 'update_checklist_item', action: 'update', resourceType: 'checklist_item', idempotencyKey: args.idempotencyKey })
-    if (claim.duplicate) return ok(JSON.stringify({ duplicate: true, checklistItemId: claim.audit.resourceId, status: claim.audit.resultStatus }))
-
-    const checklistItemId = args.id.startsWith('checklist:') ? args.id.slice('checklist:'.length) : args.id
-    const checklistItem = await prisma.checklistItem.findFirst({ where: { id: checklistItemId, userId }, select: { id: true } })
-    if (!checklistItem) {
-      await finishMcpAudit(claim.audit.id, { summary: 'Checklist item not found', failed: true, safeErrorCode: 'checklist_item_not_found' })
-      return { isError: true, content: [{ type: 'text', text: 'Checklist item not found.' }] }
-    }
-
-    const updates = args.updates
-    const updated = await prisma.checklistItem.update({
-      where: { id: checklistItem.id },
-      data: {
-        ...(updates.completed !== undefined ? { completed: updates.completed } : {}),
-        ...(updates.priority !== undefined ? { priority: updates.priority === 3 ? 'high' : updates.priority === 2 ? 'medium' : 'low' } : {}),
-        ...(updates.dueDate !== undefined ? { dueDate: updates.dueDate ? new Date(updates.dueDate) : null } : {}),
-      },
-    })
-    await finishMcpAudit(claim.audit.id, { resourceId: updated.id, summary: 'Checklist item updated' })
-    void runAmbientTwinForUser(userId, { trigger: 'agent_outcome' }).catch(() => undefined)
-    return ok(JSON.stringify({ checklistItemId: updated.id, completed: updated.completed, priority: updated.priority, dueDate: updated.dueDate }))
+    const id = args.id.startsWith('checklist:') ? args.id.slice('checklist:'.length) : args.id
+    const { priority, ...rest } = args.updates
+    return prepareLegacy('update_checklist_item', { id, changes: { ...rest, ...(priority !== undefined ? { priority: legacyPriority(priority) } : {}) } }, args.idempotencyKey)
   })
 
   // ── CALENDAR ──────────────────────────────────────────────────────────────
@@ -341,7 +243,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
   }, async (args): Promise<CallToolResult> => {
     if (!has('routines:read')) return insufficientScope('routines:read')
     const routines = await prisma.routine.findMany({
-      where: { userId, ...(args.activeOnly ? { isActive: true } : {}) },
+      where: { userId, archivedAt: null, ...(args.activeOnly ? { isActive: true } : {}) },
       include: { days: true, tasks: true },
       take: 20,
     })
@@ -376,22 +278,7 @@ function buildServer(userId: string, scopes: string[], actor: McpActor) {
     description: 'Fuerza la re-sincronización de un plugin.',
     inputSchema: { provider: z.enum(['notion', 'todoist', 'slack', 'gcal', 'github', 'all']), idempotencyKey: z.string().uuid() },
   }, async (args): Promise<CallToolResult> => {
-    if (!has('integrations:write')) return insufficientScope('integrations:write')
-    const claim = await claimMcpMutation({ actor, tool: 'trigger_plugin_sync', action: 'sync', resourceType: 'integration', idempotencyKey: args.idempotencyKey })
-    if (claim.duplicate) return ok(JSON.stringify({ duplicate: true, status: claim.audit.resultStatus }))
-    try {
-      if (args.provider === 'all') {
-        const { results, totalSignals } = await syncAllPlugins(userId)
-        await finishMcpAudit(claim.audit.id, { summary: `Sync completed for ${results.filter((r) => r.status === 'success').length} plugins` })
-        return ok(`Sync completo: ${results.filter((r) => r.status === 'success').length} plugins, ${totalSignals} señales.`)
-      }
-      const result = await syncPlugin(userId, args.provider as PluginProvider)
-      await finishMcpAudit(claim.audit.id, { summary: `Sync completed for ${args.provider}` })
-      return ok(`${args.provider}: ${result.status}. Señales: ${result.signalsEmitted}.${result.error ? ` Error: ${result.error}` : ''}`)
-    } catch {
-      await finishMcpAudit(claim.audit.id, { summary: 'Plugin sync failed', failed: true, safeErrorCode: 'plugin_sync_failed' })
-      return { isError: true, content: [{ type: 'text', text: 'Plugin sync could not be completed.' }] }
-    }
+    return prepareLegacy('sync_integration', { provider: args.provider }, args.idempotencyKey)
   })
 
   // ── RESOURCES ─────────────────────────────────────────────────────────────
@@ -467,13 +354,15 @@ async function handle(req: Request): Promise<Response> {
     )
   }
   const clientId = auth.authInfo.clientId || 'oauth-client'
-  const tokenId = clientId.startsWith('novo-device:') ? clientId.slice('novo-device:'.length) : undefined
+  const tokenId = auth.kind === 'pat' ? auth.tokenId : undefined
   const perToken = rateLimit(`mcp:client:${clientId}`, 60, 60_000)
   const perUser = rateLimit(`mcp:user:${auth.userId}`, 120, 60_000)
   if (!perToken.allowed || !perUser.allowed) {
     return new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': String(Math.ceil(Math.max(perToken.resetIn, perUser.resetIn) / 1000)) } })
   }
-  const server = buildServer(auth.userId, auth.authInfo.scopes, { userId: auth.userId, clientId, tokenId })
+  const server = buildServer(auth.userId, auth.authInfo.scopes, { userId: auth.userId, clientId, tokenId,
+    grantId: auth.kind === 'oauth' ? auth.grantId : undefined,
+    accessTokenHash: auth.kind === 'oauth' ? createHash('sha256').update(auth.authInfo.token).digest('hex') : undefined })
   const transport = new WebStandardStreamableHTTPServerTransport()
   await server.connect(transport)
   return transport.handleRequest(request, { authInfo: auth.authInfo })

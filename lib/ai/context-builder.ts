@@ -153,7 +153,7 @@ export async function buildUserContext(userId: string, options?: {
             }), null) : 0,
             personal ? read('state.activeRoutines', () => prisma.routine.count({ where: { userId, isActive: true } }), null) : 0,
             personal ? read('state.activeProjects', () => prisma.project.count({ where: { userId, status: 'in-progress' } }), null) : 0,
-            calendarSources.length ? read('todaySchedule', () => CalendarAggregator.getEventsForRange(userId, start, end, calendarSources, () => { unavailable.add('todaySchedule'); }), null) : [],
+            calendarSources.length ? read('todaySchedule', () => CalendarAggregator.getEventsForRange(userId, start, end, calendarSources, 'UTC', () => { unavailable.add('todaySchedule'); }), null) : [],
             personal ? read('state.tasksList', () => prisma.task.findMany({
                 where: { userId, status: { in: ['todo', 'in-progress'] } },
                 orderBy: { updatedAt: 'desc' },

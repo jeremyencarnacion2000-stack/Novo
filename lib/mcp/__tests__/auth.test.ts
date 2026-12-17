@@ -12,6 +12,9 @@
  */
 const TEST_ISSUER = 'https://novo.test'
 
+// Authentication tests use mocked OAuth/PAT validation and never need a database.
+jest.mock('@/lib/prisma', () => ({ prisma: {} }))
+
 jest.mock('@/lib/mcp/resource', () => ({
   getIssuer: () => 'https://novo.test',
   getMcpResourceUri: () => 'https://novo.test/api/mcp',

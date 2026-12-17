@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { emitTwinSignal } from '@/lib/twin-signal'
 import { syncTaskToCalendars } from '@/lib/task-calendar-sync'
 import { syncTaskChecklist } from '@/lib/task-checklist-sync'
+import { advanceRecurringTask } from '@/lib/mcp/planning-executor'
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -36,8 +37,11 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     if (!existingTask) {
       return NextResponse.json({ error: 'Task not found' }, { status: 404 })
     }
+    if (projectId && !(await prisma.project.findFirst({ where: { id: projectId, userId: session.user.id, archivedAt: null }, select: { id: true } }))) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
 
-    const updatedTask = await prisma.task.update({
+    const update = {
       where: { id },
       data: {
         ...(title !== undefined && { title }),
@@ -47,7 +51,14 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         ...(projectId !== undefined && { projectId }),
         ...(tags !== undefined && { tags: JSON.stringify(tags) })
       }
-    })
+    }
+    const updatedTask = status === 'done' && existingTask.status !== 'done'
+      ? await prisma.$transaction(async (tx) => {
+          const task = await tx.task.update(update)
+          await advanceRecurringTask(tx, task)
+          return task
+        })
+      : await prisma.task.update(update)
 
     if (dueDate !== undefined || title !== undefined || priority !== undefined) {
       try {

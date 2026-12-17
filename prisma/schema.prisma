@@ -109,6 +109,7 @@ model User {
   externalActionExecutions ExternalActionExecution[]
   mcpPersonalAccessTokens McpPersonalAccessToken[]
   mcpAuditLogs McpAuditLog[]
+  mcpActionProposals McpActionProposal[]
   companionDevices CompanionDevice[]
   projectAssistantMemories ProjectAssistantMemory[]
   projectDelegations ProjectDelegation[]
@@ -200,6 +201,35 @@ model McpAuditLog {
   @@map("mcp_audit_logs")
 }
 
+// An external agent may prepare a change. Only the owning user's signed-in
+// Novo session can approve or reverse it. The payload is never written to logs.
+model McpActionProposal {
+  id             String   @id @default(cuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientId       String
+  tokenId        String?
+  grantId        String?
+  accessTokenHash String?
+  origin          String   @default("mcp")
+  requiredScope  String
+  idempotencyKey String
+  fingerprint    String
+  operation      String
+  payload        Json
+  status         String   @default("pending") // pending|applied|rejected|expired|reverted
+  result         Json?
+  undo           Json?
+  createdAt      DateTime @default(now())
+  expiresAt      DateTime
+  decidedAt      DateTime?
+  revertedAt     DateTime?
+
+  @@unique([userId, clientId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@map("mcp_action_proposals")
+}
+
 model McpSecurityEvent {
   id        String   @id @default(cuid())
   eventType String
@@ -271,6 +301,12 @@ model Routine {
   level         String? // e.g. "Beginner"
   tempo         String? // e.g. "3-0-1"
   method        String? // e.g. "Drop sets"
+  planningDetails Json?
+  archivedAt    DateTime?
+  projectId     String?
+  project       Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  goalId        String?
+  goal          Goal? @relation(fields: [goalId], references: [id], onDelete: SetNull)
   
   userId        String
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -288,6 +324,9 @@ model Routine {
   version       Int      @default(1)
 
   @@index([userId])
+  @@index([userId, archivedAt])
+  @@index([projectId])
+  @@index([goalId])
   @@map("routines")
 }
 
@@ -386,10 +425,15 @@ model Project {
   progress  Float    @default(0)
   tags      String   // JSON array
   notes     String   @default("")
+  archivedAt DateTime?
+  goalId    String?
+  goal      Goal? @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  dependsOnProjectIds String[] @default([])
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   subtasks  Subtask[]
   tasks     Task[]
+  routines  Routine[]
   timeBlocks TimeBlock[]
   quickNotes QuickNote[]
   assistantMemories ProjectAssistantMemory[]
@@ -397,6 +441,7 @@ model Project {
   version   Int      @default(1)
 
   @@index([userId])
+  @@index([goalId])
   @@map("projects")
 }
 
@@ -547,6 +592,16 @@ model Task {
   dueDate   String?
   projectId String?
   project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  goalId    String?
+  goal      Goal? @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  scheduledStart DateTime?
+  scheduledEnd DateTime?
+  estimatedMinutes Int?
+  recurrence Json?
+  recurrenceSeriesId String?
+  recurrenceOccurrenceKey String?
+  dependsOnTaskIds String[] @default([])
+  archivedAt DateTime?
   tags      String   // JSON array
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -561,6 +616,9 @@ model Task {
   @@index([userId, status])
   @@index([userId, updatedAt])
   @@index([userId, status, updatedAt])
+  @@index([userId, scheduledStart])
+  @@index([goalId])
+  @@unique([userId, recurrenceOccurrenceKey])
   @@map("tasks")
 }
 
@@ -605,6 +663,9 @@ model CalendarEvent {
   allDay      Boolean  @default(false)
   source      String   @default("novo") // 'novo' | 'ai' | 'google'
   googleEventId String? // set when this event is synced to/from the user's Google Calendar
+  recurrence  Json?
+  timezone    String?
+  cancelledAt DateTime?
   userId      String
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
@@ -845,10 +906,16 @@ model Goal {
   userId      String
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   progress    Float    @default(0)
+  milestones  Json?
+  metrics     Json?
+  archivedAt  DateTime?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   version     Int      @default(1)
   actionPlans ActionPlan[]
+  tasks       Task[]
+  routines    Routine[]
+  projects    Project[]
 
   @@index([userId])
   @@map("goals")

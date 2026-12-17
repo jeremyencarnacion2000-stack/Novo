@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     }
 
     const projects = await prisma.project.findMany({
-      where: { userId: session.user.id },
+      where: { userId: session.user.id, archivedAt: null },
       include: {
         subtasks: {
           select: { id: true, title: true, completed: true }
