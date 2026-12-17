@@ -15,6 +15,7 @@ jest.mock('@/lib/prisma', () => ({
     routine: { findMany: jest.fn().mockResolvedValue([]) },
     tracker: { findMany: jest.fn().mockResolvedValue([]) },
     deal: { findMany: jest.fn().mockResolvedValue([]) },
+    task: { findMany: jest.fn().mockResolvedValue([]) },
     calendarEvent: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));
@@ -59,9 +60,9 @@ describe('CalendarAggregator google events', () => {
 
   it('reports incomplete Google evidence while retaining healthy native events', async () => {
     (calendarService.listEventsForUser as jest.Mock).mockRejectedValue(new Error('calendar unavailable'));
-    (prisma.calendarEvent.findMany as jest.Mock).mockResolvedValue([{ id: 'native-1', title: 'Native meeting', start: new Date(), end: new Date(), allDay: false }]);
+    (prisma.calendarEvent.findMany as jest.Mock).mockResolvedValue([{ id: 'native-1', title: 'Native meeting', start: new Date('2026-07-13T09:00:00Z'), end: new Date('2026-07-13T10:00:00Z'), allDay: false }]);
     const unavailable = jest.fn();
-    const events = await CalendarAggregator.getEventsForRange('user-1', new Date(), new Date(), ['novo', 'google'], unavailable);
+    const events = await CalendarAggregator.getEventsForRange('user-1', new Date('2026-07-13T00:00:00Z'), new Date('2026-07-14T00:00:00Z'), ['novo', 'google'], 'UTC', unavailable);
     expect(events).toEqual([expect.objectContaining({ title: 'Native meeting', source: 'novo' })]);
     expect(unavailable).toHaveBeenCalledWith('google');
   });

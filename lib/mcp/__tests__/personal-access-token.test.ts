@@ -21,8 +21,8 @@ describe('MCP personal-access-token primitives', () => {
   })
 
   it('keeps device tokens task-scoped and always grants read before write', () => {
-    expect(normalizeMcpDeviceScopes([])).toEqual(['tasks:read', 'goals:read', 'recommendations:read'])
-    expect(normalizeMcpDeviceScopes(['calendar:write', 'tasks:write'])).toEqual(['tasks:read', 'goals:read', 'recommendations:read', 'tasks:write', 'recommendations:update', 'activity:write'])
+    expect(normalizeMcpDeviceScopes([])).toEqual(['tasks:read'])
+    expect(normalizeMcpDeviceScopes(['calendar:write', 'tasks:write'])).toEqual(['calendar:write', 'tasks:write', 'tasks:read'])
   })
 
   it('grants native activity capture only when explicitly requested and never couples it to task writes', () => {

@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
 
     const where: any = {
       userId: session.user.id,
+      archivedAt: null,
     }
 
     if (projectId) {
@@ -82,6 +83,9 @@ export async function POST(request: NextRequest) {
     }
 
     const { title, status, priority, dueDate, projectId, tags } = parsedBody.data
+    if (projectId && !(await prisma.project.findFirst({ where: { id: projectId, userId: session.user.id, archivedAt: null }, select: { id: true } }))) {
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+    }
     const rawIdempotencyKey = request.headers.get('Idempotency-Key')
     const idempotencyKey = rawIdempotencyKey?.trim() || null
     if (idempotencyKey && idempotencyKey.length > IDEMPOTENCY_KEY_MAX_LENGTH) {

@@ -38,12 +38,12 @@ export const useChecklist = () => {
 
 // Routines hooks
 export const useRoutines = () => {
-  return useSWRWithConfig<Routine[]>('/api/routines')
+  return useSWRWithConfig<Routine[]>('/api/routines', { refreshInterval: 60000 })
 }
 
 // Projects hooks
 export const useProjects = () => {
-  return useSWRWithConfig<Project[]>('/api/projects')
+  return useSWRWithConfig<Project[]>('/api/projects', { refreshInterval: 60000 })
 }
 
 // Books hooks
@@ -80,7 +80,7 @@ export const useAnalytics = () => {
 
 // Tasks hooks
 export const useTasks = () => {
-  return useSWRWithConfig<Task[]>('/api/tasks')
+  return useSWRWithConfig<Task[]>('/api/tasks', { refreshInterval: 60000 })
 }
 
 // Trackers hooks

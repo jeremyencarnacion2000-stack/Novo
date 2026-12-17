@@ -4,6 +4,7 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { CalendarAggregator } from '@/lib/calendar-aggregator';
 import { runAmbientTwinForUser } from '@/lib/cognitive/ambient-twin-runtime';
+import { timezoneSchema } from '@/lib/planning/schedule';
 
 const CALENDAR_EVENT_CREATE_SCOPE = 'calendar_event_create'
 const IDEMPOTENCY_KEY_MAX_LENGTH = 128
@@ -65,11 +66,14 @@ export async function GET(request: NextRequest) {
             ? [...new Set(sourcesParam.split(',').map(source => source.trim()).filter(source => CALENDAR_SOURCE_KEYS.has(source)))]
             : undefined;
 
+        const timezone = timezoneSchema.safeParse(searchParams.get('timezone') || 'UTC');
+        if (!timezone.success) return NextResponse.json({ error: 'Invalid time zone' }, { status: 400 });
         const events = await CalendarAggregator.getEventsForRange(
             userId,
             start,
             end,
-            sources
+            sources,
+            timezone.data
         );
 
         return NextResponse.json({ events });

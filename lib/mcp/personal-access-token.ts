@@ -2,12 +2,14 @@ import { createHmac, randomBytes } from 'node:crypto'
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js'
 import type { PrismaClient } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { MCP_SCOPES } from './scopes'
 
 export const MCP_DEVICE_SCOPES = [
-  'tasks:read', 'tasks:write', 'goals:read', 'recommendations:read',
+  'tasks:read', 'tasks:write', 'goals:read', 'goals:write', 'recommendations:read',
+  'projects:read', 'projects:write', 'routines:read', 'routines:write', 'calendar:read', 'calendar:write', 'calendar:google:write',
   'recommendations:update', 'activity:write', 'twin:read',
   'integrations:read', 'integrations:write', 'device:activity:write',
-  'device:connect', 'ai:chat', 'device:activity:read',
+  'device:connect', 'ai:chat', 'device:activity:read', 'device:work:read', 'device:work:execute',
   'device:work-context:read', 'device:work-context:write',
   'projects:read', 'device:work:read', 'device:work:execute',
 ] as const
@@ -28,24 +30,10 @@ export function hashMcpPersonalAccessToken(token: string): string {
 }
 
 export function normalizeMcpDeviceScopes(scopes: readonly string[]): McpDeviceScope[] {
-  const requested = new Set(scopes)
-  const normalized: McpDeviceScope[] = ['tasks:read', 'goals:read', 'recommendations:read']
-  if (requested.has('tasks:write')) {
-    normalized.push('tasks:write', 'recommendations:update', 'activity:write')
-  }
-  if (requested.has('twin:read')) normalized.push('twin:read')
-  if (requested.has('integrations:read')) normalized.push('integrations:read')
-  if (requested.has('integrations:write')) normalized.push('integrations:write')
-  if (requested.has('device:activity:write')) normalized.push('device:activity:write')
-  if (requested.has('device:connect')) normalized.push('device:connect')
-  if (requested.has('ai:chat')) normalized.push('ai:chat')
-  if (requested.has('device:activity:read')) normalized.push('device:activity:read')
-  if (requested.has('device:work-context:read')) normalized.push('device:work-context:read')
-  if (requested.has('device:work-context:write')) normalized.push('device:work-context:write')
-  if (requested.has('projects:read')) normalized.push('projects:read')
-  if (requested.has('device:work:read')) normalized.push('device:work:read')
-  if (requested.has('device:work:execute')) normalized.push('device:work:execute')
-  return normalized
+  const allowed = new Set<string>(MCP_SCOPES)
+  const requested = new Set(scopes.filter((s) => allowed.has(s) && (MCP_DEVICE_SCOPES as readonly string[]).includes(s)))
+  requested.add('tasks:read')
+  return [...requested] as McpDeviceScope[]
 }
 
 export function createMcpPersonalAccessTokenSecret(): string {

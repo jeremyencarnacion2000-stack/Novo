@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
     }
 
     const routines = await prisma.routine.findMany({
-      where: { userId: session.user.id },
+      where: { userId: session.user.id, archivedAt: null },
       include: {
         tasks: true,
         days: {

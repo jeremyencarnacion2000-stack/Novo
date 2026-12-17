@@ -127,7 +127,7 @@ describe('buildUserContext provider signal bridge', () => {
     expect(context.structured.externalSignals).toEqual([expect.objectContaining({ source: 'github' })])
     expect(context.structured.retrieval).toEqual({ status: 'partial', unavailable: [source === 'calendar' ? 'todaySchedule' : 'twinContext'] })
     expect(context.summary).not.toContain('private provider diagnostic')
-    expect(CalendarAggregator.getEventsForRange).toHaveBeenCalledWith('user-1', expect.any(Date), expect.any(Date), expect.any(Array), expect.any(Function))
+    expect(CalendarAggregator.getEventsForRange).toHaveBeenCalledWith('user-1', expect.any(Date), expect.any(Date), expect.any(Array), 'UTC', expect.any(Function))
   })
 
   it('keeps unknown task counts distinct from a confirmed empty account', async () => {

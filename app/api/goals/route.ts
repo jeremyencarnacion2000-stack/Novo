@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50')))
     const skip = (page - 1) * limit
 
-    const where = { userId: session.user.id }
+    const where = { userId: session.user.id, archivedAt: null }
 
     const [goals, total] = await Promise.all([
       prisma.goal.findMany({

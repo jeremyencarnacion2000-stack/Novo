@@ -88,7 +88,16 @@ describe('calendar event range validation', () => {
       expect.any(Date),
       expect.any(Date),
       ['google', 'novo'],
+      'UTC',
     )
+  })
+
+  it('passes the requested time zone and rejects invalid zones', async () => {
+    const range = 'http://localhost/api/calendar/events?start=2026-09-01T00:00:00Z&end=2026-09-02T00:00:00Z&timezone='
+    expect((await GET(new Request(range + 'Invalid%2FZone') as never)).status).toBe(400)
+    expect(CalendarAggregator.getEventsForRange).not.toHaveBeenCalled()
+    expect((await GET(new Request(range + 'America%2FSanto_Domingo') as never)).status).toBe(200)
+    expect(CalendarAggregator.getEventsForRange).toHaveBeenCalledWith('user-1', expect.any(Date), expect.any(Date), undefined, 'America/Santo_Domingo')
   })
 
   it('rejects whitespace-only titles before persisting an event', async () => {

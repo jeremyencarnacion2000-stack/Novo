@@ -5,6 +5,7 @@ import { authOptions } from '@/lib/auth'
 import { prisma } from '@/lib/prisma'
 import { issueMcpPersonalAccessToken } from '@/lib/mcp/personal-access-token'
 import { withProviderSyncLock } from '@/lib/provider-sync-lock'
+import { MCP_PLANNING_SCOPES } from '@/lib/mcp/scopes'
 
 const issueSchema = z.object({
   name: z.string().trim().min(1).max(60),
@@ -16,7 +17,8 @@ const issueSchema = z.object({
   allowIntegrationSync: z.boolean().default(false),
   allowCompanion: z.boolean().default(false),
   allowWorkContext: z.boolean().default(false),
-  allowWorkExecution:z.boolean().default(false),
+  allowWorkExecution: z.boolean().default(false),
+  planningScopes: z.array(z.enum(MCP_PLANNING_SCOPES)).max(MCP_PLANNING_SCOPES.length).default([]),
   expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).default(30),
 }).strict().refine(input=>(!input.allowWorkExecution && !input.allowWorkContext)||input.allowCompanion,{message:'Companion consent required'})
 
@@ -54,6 +56,7 @@ export async function POST(request: NextRequest) {
 
     const expiresAt = new Date(Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1000)
     const scopes = ['tasks:read']
+    scopes.push(...parsed.data.planningScopes)
     if (parsed.data.allowTaskWrites) scopes.push('tasks:write')
     if (parsed.data.allowDeviceActivity) scopes.push('device:activity:write')
     if (parsed.data.allowTwinRead) scopes.push('twin:read')

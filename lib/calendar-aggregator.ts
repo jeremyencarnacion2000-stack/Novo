@@ -1,8 +1,10 @@
 // Calendar Event Aggregator - Unifies events from all modules
 
 import { prisma } from './prisma';
-import { startOfDay, endOfDay, addDays, setHours, setMinutes } from 'date-fns';
+import { startOfDay, endOfDay } from 'date-fns';
 import { calendarService } from './google';
+import { Prisma } from '@prisma/client';
+import { recurrenceSchema, recurringStarts, routineStarts } from './planning/schedule';
 
 export interface CalendarEvent {
     id: string;
@@ -20,6 +22,8 @@ export interface CalendarEvent {
         weight?: number;
         description?: string;
         isHoliday?: boolean;
+        taskId?: string;
+        googleEventId?: string;
     };
 }
 
@@ -45,6 +49,7 @@ export class CalendarAggregator {
         start: Date,
         end: Date,
         sources?: string[],
+        timezone = 'UTC',
         onSourceUnavailable?: (source: string) => void,
     ): Promise<CalendarEvent[]> {
         const events: CalendarEvent[] = [];
@@ -70,7 +75,7 @@ export class CalendarAggregator {
             promises.push(this.getSchoolEvents(userId, start, end));
         }
         if (enabledSources.includes('routine')) {
-            promises.push(this.getRoutineEvents(userId, start, end));
+            promises.push(this.getRoutineEvents(userId, start, end, timezone));
         }
         if (enabledSources.includes('habit')) {
             promises.push(this.getHabitEvents(userId, start, end));
@@ -86,7 +91,9 @@ export class CalendarAggregator {
         results.forEach(sourceEvents => events.push(...sourceEvents));
 
         // Sort by start date
-        return events.sort((a, b) => a.start.getTime() - b.start.getTime());
+        const syncedIds = new Set(events.filter(e => e.source === 'novo').flatMap(e => e.metadata?.googleEventId ? [e.metadata.googleEventId] : []));
+        return events.filter(e => e.source !== 'google' || !syncedIds.has(e.id.replace('google:event:', '')))
+            .sort((a, b) => a.start.getTime() - b.start.getTime());
     }
 
     /**
@@ -98,25 +105,40 @@ export class CalendarAggregator {
         start: Date,
         end: Date
     ): Promise<CalendarEvent[]> {
-        const events = await prisma.calendarEvent.findMany({
+        const [events, tasks] = await Promise.all([prisma.calendarEvent.findMany({
             where: {
                 userId,
-                start: { gte: start, lte: end },
+                cancelledAt: null,
+                start: { lt: end },
+                OR: [{ end: { gt: start } }, { recurrence: { not: Prisma.DbNull } }],
             },
-        });
+        }), prisma.task.findMany({ where: { userId, archivedAt: null, status: { not: 'done' },
+            scheduledStart: { lt: end }, scheduledEnd: { gt: start } } })]);
 
-        return events.map(event => ({
-            id: `novo:event:${event.id}`,
+        const native = events.flatMap(event => {
+          const rule = recurrenceSchema.safeParse(event.recurrence);
+          const duration = +event.end - +event.start;
+          const starts = rule.success ? recurringStarts(event.start, rule.data, new Date(+start - duration), end)
+            : [event.start].filter(s => s < end && +s + duration > +start);
+          return starts.map(s => ({
+            id: `novo:event:${event.id}:${s.toISOString()}`,
             title: event.title,
-            start: event.start,
-            end: event.end,
+            start: s,
+            end: new Date(+s + duration),
             allDay: event.allDay,
             source: 'novo' as const,
             color: SOURCE_COLORS.novo,
             metadata: {
                 description: event.description || undefined,
+                googleEventId: event.googleEventId || undefined,
             },
-        }));
+          }));
+        });
+        return [...native, ...tasks.filter(t => t.scheduledStart && t.scheduledEnd).map(t => ({
+          id: `novo:task:${t.id}`, title: t.title, start: t.scheduledStart!, end: t.scheduledEnd!,
+          allDay: false, source: 'novo' as const, color: SOURCE_COLORS.novo,
+          metadata: { taskId: t.id, priority: t.priority },
+        }))];
     }
 
     /**
@@ -320,92 +342,18 @@ export class CalendarAggregator {
     /**
      * Get Routine events (recurring daily blocks)
      */
-    private static async getRoutineEvents(
-        userId: string,
-        start: Date,
-        end: Date
-    ): Promise<CalendarEvent[]> {
-        const routines = await prisma.routine.findMany({
-            where: {
-                userId,
-                isActive: true,
-            },
+    private static async getRoutineEvents(userId: string, start: Date, end: Date, timezone: string): Promise<CalendarEvent[]> {
+        const routines = await prisma.routine.findMany({ where: { userId, isActive: true, archivedAt: null }, include: { days: { select: { weekday: true } } } });
+        return routines.flatMap(routine => {
+          let days: string[] = [];
+          try { const parsed = JSON.parse(routine.daysOfWeek || "[]"); if (Array.isArray(parsed)) days = parsed.filter(d => typeof d === "string"); } catch { /* legacy value */ }
+          days = [...new Set([...days, ...routine.days.flatMap(d => d.weekday ? [d.weekday] : [])])];
+          const time = routine.scheduledTime;
+          if (!time || !days.length) return [];
+          return routineStarts(time, days, timezone, start, end).map(s => ({ id: "routine:" + routine.id + ":" + s.toISOString(),
+            title: routine.name, start: s, end: new Date(+s + routine.duration * 60000), allDay: false,
+            source: "routine" as const, color: SOURCE_COLORS.routine, metadata: { routineId: routine.id, description: routine.description } }));
         });
-
-        const events: CalendarEvent[] = [];
-
-        // Day name mapping for daysOfWeek check
-        const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-
-        // Generate routine blocks for each day in range
-        let currentDate = new Date(start);
-        while (currentDate <= end) {
-            const currentDayName = dayNames[currentDate.getDay()];
-
-            for (const routine of routines) {
-                // Check if routine is scheduled for this day of week
-                if (routine.daysOfWeek) {
-                    try {
-                        const scheduledDays = JSON.parse(routine.daysOfWeek) as string[];
-                        if (!scheduledDays.includes(currentDayName)) {
-                            continue; // Skip this routine for this day
-                        }
-                    } catch {
-                        // If parsing fails, include the routine anyway
-                    }
-                }
-
-                let eventStart: Date;
-                let eventEnd: Date;
-
-                // Use scheduledTime if available, otherwise fall back to timeOfDay
-                if (routine.scheduledTime) {
-                    const [hours, minutes] = routine.scheduledTime.split(':').map(Number);
-                    eventStart = setHours(setMinutes(new Date(currentDate), minutes || 0), hours);
-                    eventEnd = new Date(eventStart.getTime() + routine.duration * 60 * 1000);
-                } else {
-                    let startHour: number;
-
-                    // Map timeOfDay to hours
-                    switch (routine.timeOfDay) {
-                        case 'morning':
-                            startHour = 6;
-                            break;
-                        case 'afternoon':
-                            startHour = 12;
-                            break;
-                        case 'evening':
-                            startHour = 18;
-                            break;
-                        case 'anytime':
-                        default:
-                            // Skip anytime routines without scheduledTime for calendar
-                            continue;
-                    }
-
-                    eventStart = setHours(setMinutes(new Date(currentDate), 0), startHour);
-                    eventEnd = new Date(eventStart.getTime() + routine.duration * 60 * 1000);
-                }
-
-                events.push({
-                    id: `routine:${routine.id}:${currentDate.toISOString().split('T')[0]}`,
-                    title: routine.name,
-                    start: eventStart,
-                    end: eventEnd,
-                    allDay: false,
-                    source: 'routine',
-                    color: SOURCE_COLORS.routine,
-                    metadata: {
-                        routineId: routine.id,
-                        description: routine.description,
-                    },
-                });
-            }
-
-            currentDate = addDays(currentDate, 1);
-        }
-
-        return events;
     }
 
     /**

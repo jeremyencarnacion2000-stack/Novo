@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { useTranslation } from '@/lib/i18n'
+import { MCP_PLANNING_SCOPES, MCP_SCOPE_DESCRIPTIONS } from '@/lib/mcp/scopes'
 
 type DeviceToken = {
   id: string
@@ -93,6 +94,7 @@ export function SettingsMcpAccess() {
   const [allowDeviceActivity, setAllowDeviceActivity] = useState(false)
   const [allowTwinRead, setAllowTwinRead] = useState(false)
   const [allowProjectsRead, setAllowProjectsRead] = useState(false)
+  const [planningScopes, setPlanningScopes] = useState<string[]>([])
   const [allowIntegrationRead, setAllowIntegrationRead] = useState(false)
   const [allowIntegrationSync, setAllowIntegrationSync] = useState(false)
   const [days, setDays] = useState<7 | 30 | 90>(30)
@@ -139,7 +141,7 @@ export function SettingsMcpAccess() {
       const response = await fetch('/api/mcp/tokens', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, allowTaskWrites, allowCompanion, allowWorkContext, allowDeviceActivity, allowTwinRead, allowProjectsRead, allowIntegrationRead, allowIntegrationSync, allowWorkExecution, expiresInDays: days }),
+        body: JSON.stringify({ name, allowTaskWrites, allowCompanion, allowWorkContext, allowWorkExecution, allowDeviceActivity, allowTwinRead, allowProjectsRead, allowIntegrationRead, allowIntegrationSync, planningScopes, expiresInDays: days }),
       })
       const payload = await readJsonResponse(response)
       if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : 'create failed')
@@ -152,6 +154,7 @@ export function SettingsMcpAccess() {
       setAllowProjectsRead(false)
       setAllowDeviceActivity(false)
       setAllowTwinRead(false)
+      setPlanningScopes([])
       setAllowIntegrationRead(false)
       setAllowIntegrationSync(false)
       await loadTokens()
@@ -248,7 +251,17 @@ export function SettingsMcpAccess() {
             <span><span className="block text-sm font-semibold text-foreground/80">Permitir sincronizar fuentes conectadas</span><span className="mt-1 block text-xs leading-5 text-foreground/50">integrations:read · integrations:write</span></span>
           </label>
         </div>
-        <p className="mt-3 text-xs leading-5 text-foreground/45">Estas opciones permiten que el dispositivo consulte el estado del Twin y actualice señales de tus fuentes autorizadas. Son opcionales y revocables.</p>
+        <fieldset className="mt-5 rounded-2xl border border-foreground/10 p-4">
+          <legend className="px-2 text-sm font-semibold">{locale === 'es' ? 'Permisos de planificación' : 'Planning permissions'}</legend>
+          <p className="mb-3 text-xs text-foreground/60">{locale === 'es' ? 'Cada permiso es opcional. Los cambios propuestos requieren tu confirmación en Novo.' : 'Each permission is optional. Proposed changes require your confirmation in Novo.'}</p>
+          <div className="grid gap-2 sm:grid-cols-2">{MCP_PLANNING_SCOPES.filter((scope) => scope !== 'projects:read').map((scope) =>
+            <label key={scope} className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1 accent-primary" checked={planningScopes.includes(scope)}
+                onChange={(event) => setPlanningScopes((old) => event.target.checked ? [...old, scope] : old.filter((s) => s !== scope))} />
+              <span>{MCP_SCOPE_DESCRIPTIONS[scope]} <span className="block font-mono text-xs text-foreground/50">{scope}</span></span>
+            </label>)}</div>
+        </fieldset>
+        <a href="/settings/mcp/actions" className="mt-4 inline-block text-sm font-semibold text-primary">{locale === 'es' ? 'Revisar cambios de agentes' : 'Review agent changes'}</a>
         {error ? <p role="alert" className="mt-4 text-sm text-red-500">{error}</p> : null}
         <Button onClick={() => void createToken()} disabled={isCreating || !name.trim()} className="mt-5 h-11 rounded-xl px-5">
           {isCreating ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Plus className="mr-2 size-4" />}{copy.create}
