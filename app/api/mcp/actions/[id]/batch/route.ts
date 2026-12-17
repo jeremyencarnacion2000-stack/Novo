@@ -31,8 +31,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (selected.data.some(i => !items[i] || !describePlanningAction(items[i].operation, items[i].payload, names).complete))
         throw new PlanningError('incomplete_review')
     }
-    const row = await decidePlanningBatch(session.user.id, id, decision.data, selected.data)
-    if (row && ['applied', 'partial', 'reverted', 'partial_revert'].includes(row.status)) refreshPlanningViews()
+    const result = await decidePlanningBatch(session.user.id, id, decision.data, selected.data)
+    if (result && ['applied', 'partial', 'reverted', 'partial_revert'].includes(result.status)) refreshPlanningViews()
   } catch (e) { code = e instanceof PlanningError ? e.code : 'action_unavailable' }
   const target = new URL('/settings/mcp/actions/' + encodeURIComponent(id), getIssuer())
   target.searchParams.set('result', code)
