@@ -46,6 +46,8 @@ export default async function ReviewMcpAction({ params, searchParams }: {
         : <section className="space-y-3 rounded-xl border p-4"><ActionFields operation={row.operation} payload={row.payload} names={names} /></section>}
       {batch && pending && <p className="text-sm opacity-75">Desmarca los cambios que quieras excluir. Las dependencias se ejecutan primero. Cada resultado se registra por separado.</p>}
       <div className="flex flex-wrap gap-3">
+        {batch && expired && row.origin === 'web' &&
+          <button className="rounded-full border px-5 py-2" name="decision" value="renew">Preparar nueva revisión</button>}
         {pending && <>
           <button className="rounded-full border px-5 py-2 disabled:opacity-40" name="decision" value="approve" disabled={!batch && !complete}>Aprobar {batch ? 'selección' : 'cambio'}</button>
           <button className="rounded-full border px-5 py-2" name="decision" value="reject">Rechazar</button>
