@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
 import { getIssuer } from '@/lib/mcp/resource'
 import { validateReviewedPlanningAction } from '@/lib/mcp/planning-review-data'
+import { refreshPlanningViews } from '@/lib/mcp/planning-refresh'
 import { recordPlanningFailure } from '@/lib/mcp/planning-failure'
 import { decidePlanningProposal } from '@/lib/mcp/planning-proposals'
 import { PlanningError } from '@/lib/mcp/planning-executor'
@@ -21,7 +22,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   let code = 'updated'
   try {
     if (decision.data === 'approve') await validateReviewedPlanningAction(session.user.id, id)
-    await decidePlanningProposal(session.user.id, id, decision.data)
+    const row = await decidePlanningProposal(session.user.id, id, decision.data)
+    if (row && ['applied', 'reverted'].includes(row.status)) refreshPlanningViews()
   } catch (error) {
     code = error instanceof PlanningError ? error.code : 'action_unavailable'
     if (decision.data === 'approve') await recordPlanningFailure(session.user.id, id, code).catch(() => undefined)

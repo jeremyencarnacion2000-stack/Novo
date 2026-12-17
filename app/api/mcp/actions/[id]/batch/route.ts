@@ -6,6 +6,7 @@ import { getIssuer } from '@/lib/mcp/resource'
 import { decidePlanningBatch, readPlanningBatch, isPlanningBatch } from '@/lib/mcp/planning-batch'
 import { loadPlanningNames } from '@/lib/mcp/planning-review-data'
 import { describePlanningAction } from '@/lib/mcp/planning-presentation'
+import { refreshPlanningViews } from '@/lib/mcp/planning-refresh'
 import { PlanningError } from '@/lib/mcp/planning-executor'
 import { prisma } from '@/lib/prisma'
 
@@ -30,7 +31,8 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
       if (selected.data.some(i => !items[i] || !describePlanningAction(items[i].operation, items[i].payload, names).complete))
         throw new PlanningError('incomplete_review')
     }
-    await decidePlanningBatch(session.user.id, id, decision.data, selected.data)
+    const row = await decidePlanningBatch(session.user.id, id, decision.data, selected.data)
+    if (row && ['applied', 'partial', 'reverted', 'partial_revert'].includes(row.status)) refreshPlanningViews()
   } catch (e) { code = e instanceof PlanningError ? e.code : 'action_unavailable' }
   const target = new URL('/settings/mcp/actions/' + encodeURIComponent(id), getIssuer())
   target.searchParams.set('result', code)
