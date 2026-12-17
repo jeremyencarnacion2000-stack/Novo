@@ -130,7 +130,7 @@ export async function decidePlanningBatch(userId: string, id: string, decision: 
     const running = await tx.mcpActionProposal.update({ where: { id }, data: { status: 'running', decidedAt: new Date(), result: state as unknown as Prisma.InputJsonValue } })
     return { row: running, data, state }
   })
-  if ('done' in claim) return claim.done
+  if ('done' in claim) return claim.done!
   const { row, data, state } = claim
   const order = validatePlanningBatch(data.items).order
   const selected = new Set(state.selected)
