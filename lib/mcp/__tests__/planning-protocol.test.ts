@@ -44,6 +44,29 @@ describe('MCP planning protocol with in-memory transport', () => {
       expect(prisma.routine.findFirst).not.toHaveBeenCalled()
     } finally { await client.close(); await server.close() }
   })
+  it('advertises scopes and validates a dry run without preparing or executing writes', async () => {
+    const { client, server } = await connect(['routines:write'])
+    try {
+      const list = await client.listTools()
+      expect(list.tools.find(t => t.name === 'create_routine')?._meta?.securitySchemes)
+        .toEqual([{ type: 'oauth2', scopes: ['routines:write'] }])
+      expect(list.tools.find(t => t.name === 'execute_day_plan')?._meta?.securitySchemes)
+        .toEqual([{ type: 'oauth2', scopes: ['dayplan:execute', 'tasks:write'] }])
+      const preview = await client.callTool({ name: 'preview_planning_action', arguments: {
+        operation: 'create_routine', payload: { name: 'Prueba', duration: 30 },
+      } })
+      expect(JSON.parse((preview.content as Array<{ text: string }>)[0].text))
+        .toMatchObject({ valid: true, mode: 'validation_only' })
+      const denied = await client.callTool({ name: 'preview_planning_action', arguments: {
+        operation: 'create_goal', payload: { title: 'Prueba' },
+      } })
+      expect(denied.isError).toBe(true)
+      expect(denied._meta?.['mcp/www_authenticate']).toEqual(expect.arrayContaining([
+        expect.stringContaining('scope="goals:write"'),
+      ]))
+      expect(preparePlanningProposal).not.toHaveBeenCalled()
+    } finally { await client.close(); await server.close() }
+  })
   it('rejects missing scopes before touching storage and filters reads by owner', async () => {
     const { client, server } = await connect(['routines:read'])
     try {

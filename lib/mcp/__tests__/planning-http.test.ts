@@ -43,6 +43,14 @@ describe('MCP HTTP planning endpoint', () => {
     expect(preparePlanningProposal).toHaveBeenCalledWith(expect.objectContaining({ userId: 'owner', tokenId: 'token' }),
       'create_routine', expect.objectContaining({ name: 'BJJ' }), '11111111-1111-4111-8111-111111111111')
   })
+  it('advertises per-tool OAuth scopes in the HTTP catalog', async () => {
+    const result = await call('tools/list', {})
+    const tools = result.rpc.result.tools as Array<{ name: string; _meta?: { securitySchemes?: unknown } }>
+    expect(tools.length).toBeGreaterThan(40)
+    expect(tools.every(t => Array.isArray(t._meta?.securitySchemes))).toBe(true)
+    expect(tools.find(t => t.name === 'read_objectives')?._meta?.securitySchemes)
+      .toEqual([{ type: 'oauth2', scopes: ['goals:read'] }])
+  })
   it('denies an ungranted write through HTTP', async () => {
     const result = await call('tools/call', { name: 'archive_task', arguments: {
       id: 't', idempotencyKey: '11111111-1111-4111-8111-111111111111',

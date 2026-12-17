@@ -77,6 +77,8 @@ export const planningOperations = {
   archive_task: z.object({ id }).strict(),
   reschedule_tasks: z.object({ tasks: z.array(z.object({ id, scheduledStart: instantSchema, scheduledEnd: instantSchema }).strict()).min(1).max(50)
     .refine((v) => new Set(v.map((x) => x.id)).size === v.length, 'Duplicate task IDs') }).strict(),
+  execute_day_plan: z.object({ tasks: z.array(z.object({ id, scheduledStart: instantSchema, scheduledEnd: instantSchema }).strict()).min(1).max(50)
+    .refine((v) => new Set(v.map((x) => x.id)).size === v.length, 'Duplicate task IDs') }).strict(),
   create_goal: goal.extend({ title }).strict(),
   update_goal: z.object({ id, changes: updates(goal.shape) }).strict(),
   archive_goal: z.object({ id }).strict(),
@@ -99,6 +101,7 @@ export const planningOperations = {
 export type PlanningOperation = keyof typeof planningOperations
 
 export function scopeForOperation(op: PlanningOperation): string {
+  if (op === 'execute_day_plan') return 'dayplan:execute'
   if (op === 'sync_calendar_block') return 'calendar:google:write'
   if (op === 'update_checklist_item') return 'tasks:write'
   if (op === 'record_recommendation_outcome') return 'recommendations:update'
@@ -111,5 +114,6 @@ export function scopeForOperation(op: PlanningOperation): string {
 }
 
 export function requiredScopesForOperation(op: PlanningOperation): string[] {
+  if (op === 'execute_day_plan') return ['dayplan:execute', 'tasks:write']
   return op === 'record_recommendation_outcome' ? ['recommendations:update', 'activity:write'] : [scopeForOperation(op)]
 }

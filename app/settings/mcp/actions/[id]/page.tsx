@@ -18,7 +18,7 @@ export default async function ReviewMcpAction({ params, searchParams }: {
   const pending = row.status === 'pending' && row.expiresAt > new Date()
   const payload = row.payload as { id?: string; routineId?: string; actionId?: string; tasks?: { id: string }[] }
   const targetId = payload.routineId ?? payload.actionId ?? payload.id
-  const taskIds = row.operation === 'reschedule_tasks' ? (payload.tasks ?? []).map(t => t.id) : []
+  const taskIds = ['reschedule_tasks', 'execute_day_plan'].includes(row.operation) ? (payload.tasks ?? []).map(t => t.id) : []
   const targets = await Promise.all([
     targetId && row.operation.includes('routine') ? prisma.routine.findFirst({ where: { id: targetId, userId: session.user.id }, select: { id: true, name: true } }) : null,
     targetId && row.operation.includes('task') ? prisma.task.findFirst({ where: { id: targetId, userId: session.user.id }, select: { id: true, title: true } }) : null,

@@ -6,6 +6,7 @@ import { auditMcpRead } from './audit'
 import { planningOperations, requiredScopesForOperation, type PlanningOperation } from './planning-contracts'
 import { preparePlanningProposal, proposalPresentation, type ProposalActor } from './planning-proposals'
 import { PlanningError } from './planning-executor'
+import { scopedToolRegistrar, scopeChallenge } from './tool-authorization'
 import { instantSchema, timezoneSchema } from '@/lib/planning/schedule'
 import { loadPlanningSchedule, previewPlanningPeriod } from '@/lib/planning/context'
 
@@ -13,19 +14,34 @@ const reply = (value: unknown): CallToolResult => ({ content: [{ type: 'text', t
 const error = (code: string): CallToolResult => ({ isError: true, content: [{ type: 'text', text: code }] })
 
 export function registerPlanningTools(server: McpServer, actor: ProposalActor, scopes: string[]) {
+  const registerTool = scopedToolRegistrar(server, scopes)
   const { userId } = actor
   const requireScopes = (...required: string[]) => {
     const missing = required.filter((s) => !scopes.includes(s))
-    return missing.length ? error('insufficient_scope: ' + missing.join(' ')) : null
+    return missing.length ? scopeChallenge(required) : null
   }
   const read = async (tool: string, resourceType: string) =>
     auditMcpRead({ actor, tool, action: 'read', resourceType, summary: 'Planning data read' })
+
+  registerTool('preview_planning_action', {
+    description: 'Valida el formato de una operación sin guardar ni ejecutar nada. No comprueba propiedad, conflictos ni disponibilidad externa.',
+    inputSchema: { operation: z.enum(Object.keys(planningOperations) as [PlanningOperation, ...PlanningOperation[]]), payload: z.record(z.unknown()) },
+    annotations: { readOnlyHint: true, idempotentHint: true },
+  }, async ({ operation, payload }): Promise<CallToolResult> => {
+    const required = requiredScopesForOperation(operation)
+    const denied = requireScopes(...required)
+    if (denied) return denied
+    const result = planningOperations[operation].safeParse(payload)
+    return reply(result.success
+      ? { valid: true, mode: 'validation_only', operation, requiredScopes: required }
+      : { valid: false, mode: 'validation_only', operation, issues: result.error.issues.map(({ path, code }) => ({ path, code })) })
+  })
 
   for (const operation of Object.keys(planningOperations) as PlanningOperation[]) {
     // These operations retain their existing public tool names and schemas.
     if (['update_checklist_item', 'record_recommendation_outcome'].includes(operation)) continue
     const schema = planningOperations[operation]
-    server.registerTool(operation, {
+    registerTool(operation, {
       title: operation.replaceAll('_', ' '),
       description: 'Prepara una propuesta para revisión en Novo. No modifica datos hasta que el propietario la apruebe. Reutiliza la misma clave al reintentar.',
       inputSchema: { ...schema.shape, idempotencyKey: z.string().uuid() },
@@ -43,7 +59,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
     })
   }
 
-  server.registerTool('get_planning_action_status', {
+  registerTool('get_planning_action_status', {
     description: 'Consulta el resultado de una propuesta propia de este cliente.',
     inputSchema: { id: z.string().min(1).max(128) }, annotations: { readOnlyHint: true },
   }, async ({ id }): Promise<CallToolResult> => {
@@ -53,7 +69,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
     return denied ?? reply(proposalPresentation(row))
   })
 
-  server.registerTool('read_routine_details', {
+  registerTool('read_routine_details', {
     description: 'Consulta una rutina propia con sus días, ejercicios y sesiones recientes.',
     inputSchema: { id: z.string().min(1).max(128) }, annotations: { readOnlyHint: true },
   }, async ({ id }): Promise<CallToolResult> => {
@@ -68,7 +84,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
     return reply(routine)
   })
 
-  server.registerTool('read_projects', {
+  registerTool('read_projects', {
     description: 'Consulta proyectos propios, prioridades y dependencias.',
     inputSchema: { includeArchived: z.boolean().default(false), limit: z.number().int().min(1).max(100).default(30) },
     annotations: { readOnlyHint: true },
@@ -81,7 +97,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
     return reply({ projects })
   })
 
-  server.registerTool('read_twin_planning_context', {
+  registerTool('read_twin_planning_context', {
     description: 'Consulta preferencias, restricciones y estado registrado del Twin, sin inferir datos ausentes.',
     inputSchema: {}, annotations: { readOnlyHint: true },
   }, async (): Promise<CallToolResult> => {
@@ -97,7 +113,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
     return reply({ profile, state, twin })
   })
 
-  server.registerTool('read_recommendation_history', {
+  registerTool('read_recommendation_history', {
     description: 'Consulta resultados históricos propios de recomendaciones.',
     inputSchema: { limit: z.number().int().min(1).max(100).default(30) }, annotations: { readOnlyHint: true },
   }, async ({ limit }): Promise<CallToolResult> => {
@@ -111,7 +127,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
 
   const range = { start: instantSchema, end: instantSchema, timezone: timezoneSchema, includeGoogle: z.boolean().default(false) }
   const validRange = (start: string, end: string) => Date.parse(end) > Date.parse(start) && Date.parse(end) - Date.parse(start) <= 366 * 86400000
-  server.registerTool('read_planning_schedule', {
+  registerTool('read_planning_schedule', {
     description: 'Consulta bloques, disponibilidad ocupada y conflictos. Google solo se consulta si se solicita y está conectado.',
     inputSchema: range, annotations: { readOnlyHint: true },
   }, async (args): Promise<CallToolResult> => {
@@ -123,7 +139,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
     return reply(schedule)
   })
 
-  server.registerTool('read_calendar_blocks', {
+  registerTool('read_calendar_blocks', {
     description: 'Consulta bloques locales con su revisión para editar o solicitar sincronización con Google.',
     inputSchema: { start: instantSchema, end: instantSchema }, annotations: { readOnlyHint: true },
   }, async ({ start, end }): Promise<CallToolResult> => {
@@ -138,7 +154,7 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
   })
 
   for (const name of ['preview_weekly_plan', 'preview_planning_period']) {
-    server.registerTool(name, {
+    registerTool(name, {
       description: 'Previsualiza bloques para tareas sin horario en un día, semana, mes o ciclo. No escribe datos.',
       inputSchema: { ...range, availability: z.array(z.object({ start: instantSchema, end: instantSchema }).strict()).min(1).max(100),
         reserveMinutesPerDay: z.number().int().min(0).max(480).default(0), useTwinPreferences: z.boolean().default(false) },

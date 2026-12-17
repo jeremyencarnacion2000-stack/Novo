@@ -249,6 +249,7 @@ export async function executePlanningOperation(tx: Tx, userId: string, operation
       }
       await capture('task', id, before); break
     }
+    case 'execute_day_plan':
     case 'reschedule_tasks': {
       for (const item of p.tasks) {
         const before = await begin(tx, userId, 'task', item.id)

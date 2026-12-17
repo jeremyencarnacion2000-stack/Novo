@@ -86,7 +86,7 @@ async function stillAuthorized(tx: Tx, row: { userId: string; clientId: string; 
 }
 
 export const WEB_PLANNING_OPERATIONS: readonly string[] = [
-  'reschedule_tasks', 'update_scheduled_task', 'create_calendar_block', 'update_calendar_block', 'cancel_calendar_block', 'sync_calendar_block',
+  'execute_day_plan', 'reschedule_tasks', 'update_scheduled_task', 'create_calendar_block', 'update_calendar_block', 'cancel_calendar_block', 'sync_calendar_block',
 ]
 
 // Only local mirrors are reconciled here. Google writes require their own
