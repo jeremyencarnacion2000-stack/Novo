@@ -58,5 +58,6 @@ jobs:
           NOVO_ISOLATED_E2E: 'true'
           NOVO_TEST_DB_IDENTITY: ci-e2e
         run: |
-          node scripts/run-isolated-db-command.mjs node node_modules/prisma/build/index.js migrate deploy
+          # Fresh disposable CI database. Historical migrations assume pre-existing tables.
+          node scripts/run-isolated-db-command.mjs node node_modules/prisma/build/index.js db push --skip-generate
           npm run test:mcp:planning:e2e
