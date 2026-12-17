@@ -13,14 +13,12 @@ import { registerPlanningTools } from '@/lib/mcp/planning-tools'
 import { preparePlanningProposal, proposalPresentation, type ProposalActor } from '@/lib/mcp/planning-proposals'
 import { requiredScopesForOperation, type PlanningOperation } from '@/lib/mcp/planning-contracts'
 import { PlanningError } from '@/lib/mcp/planning-executor'
+import { scopedToolRegistrar, scopeChallenge } from '@/lib/mcp/tool-authorization'
 
 export const runtime = 'nodejs'
 
 function insufficientScope(required: string): CallToolResult {
-  return {
-    isError: true,
-    content: [{ type: 'text', text: `insufficient_scope: this tool requires the "${required}" scope.` }],
-  }
+  return scopeChallenge([required])
 }
 
 function ok(text: string): CallToolResult {
@@ -28,7 +26,8 @@ function ok(text: string): CallToolResult {
 }
 
 function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
-  const server = new McpServer({ name: 'novo-cognitive-os', version: '2.0.0' })
+  const server = new McpServer({ name: 'novo-cognitive-os', version: '2.1.0' })
+  const registerTool = scopedToolRegistrar(server, scopes)
   const has = (scope: string) => scopes.includes(scope)
   registerPlanningTools(server, actor, scopes)
   const legacyPriority = (n: number) => n === 3 ? 'high' : n === 2 ? 'medium' : 'low'
@@ -41,7 +40,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
 
   // ── TASK TOOLS ────────────────────────────────────────────────────────────
 
-  server.registerTool('create_task', {
+  registerTool('create_task', {
     title: 'Crear tarea',
     description: 'Crea una nueva tarea en Novo.',
     inputSchema: {
@@ -55,7 +54,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return prepareLegacy('create_scheduled_task', { title: args.title, priority: legacyPriority(args.priority), ...(args.dueDate ? { dueDate: legacyDate(args.dueDate) } : {}) }, args.idempotencyKey)
   })
 
-  server.registerTool('read_tasks', {
+  registerTool('read_tasks', {
     title: 'Leer tareas',
     description: 'Consulta las tareas del usuario. Filtra por estado o fecha.',
     inputSchema: {
@@ -94,7 +93,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return ok(JSON.stringify(resources))
   })
 
-  server.registerTool('get_pending_tasks', {
+  registerTool('get_pending_tasks', {
     title: 'Ver tareas pendientes',
     description: 'Use this when you need the user\'s unfinished Novo tasks before proposing or taking a task action.',
     inputSchema: {
@@ -129,7 +128,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return ok(JSON.stringify({ tasks: pending, count: pending.length }))
   })
 
-  server.registerTool('read_objectives', {
+  registerTool('read_objectives', {
     title: 'Ver objetivos',
     description: 'Consulta objetivos propios con prioridad, hitos, indicadores y progreso.',
     inputSchema: { limit: z.number().int().min(1).max(20).optional().default(10),
@@ -148,7 +147,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return ok(JSON.stringify({ goals: selected, count: selected.length }))
   })
 
-  server.registerTool('read_recommendations', {
+  registerTool('read_recommendations', {
     title: 'Ver recomendaciones',
     description: 'Consulta recomendaciones propias activas para registrar su resultado.',
     inputSchema: { limit: z.number().int().min(1).max(20).optional().default(10) },
@@ -164,7 +163,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return ok(JSON.stringify({ recommendations: actions, count: actions.length }))
   })
 
-  server.registerTool('record_recommendation_outcome', {
+  registerTool('record_recommendation_outcome', {
     title: 'Registrar resultado de recomendación',
     description: 'Registra de forma persistida el resultado de una recomendación propia.',
     inputSchema: {
@@ -178,7 +177,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return prepareLegacy('record_recommendation_outcome', payload, idempotencyKey)
   })
 
-  server.registerTool('complete_task', {
+  registerTool('complete_task', {
     title: 'Completar tarea',
     description: 'Marca una tarea como completada.',
     inputSchema: { id: z.string().min(1), idempotencyKey: z.string().uuid() },
@@ -186,7 +185,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return prepareLegacy('update_scheduled_task', { id: args.id, changes: { status: 'done' } }, args.idempotencyKey)
   })
 
-  server.registerTool('start_task', {
+  registerTool('start_task', {
     title: 'Iniciar tarea',
     description: 'Marca una tarea propia como iniciada.',
     inputSchema: { id: z.string().min(1), idempotencyKey: z.string().uuid() },
@@ -194,7 +193,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return prepareLegacy('update_scheduled_task', { id: args.id, changes: { status: 'in-progress' } }, args.idempotencyKey)
   })
 
-  server.registerTool('update_task', {
+  registerTool('update_task', {
     title: 'Actualizar tarea',
     description: 'Actualiza campos de una tarea existente.',
     inputSchema: {
@@ -212,7 +211,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return prepareLegacy('update_scheduled_task', { id: args.id, changes: { ...rest, ...(priority !== undefined ? { priority: legacyPriority(priority) } : {}), ...(dueDate !== undefined ? { dueDate: legacyDate(dueDate) } : {}) } }, args.idempotencyKey)
   })
 
-  server.registerTool('update_checklist_item', {
+  registerTool('update_checklist_item', {
     title: 'Actualizar elemento del checklist',
     description: 'Actualiza un elemento manual o sincronizado del checklist que pertenezca al usuario autorizado. Acepta el id devuelto por get_pending_tasks.',
     inputSchema: {
@@ -236,7 +235,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
 
   // ── ROUTINES ──────────────────────────────────────────────────────────────
 
-  server.registerTool('read_routines', {
+  registerTool('read_routines', {
     title: 'Leer rutinas',
     description: 'Devuelve las rutinas activas del usuario.',
     inputSchema: { activeOnly: z.boolean().optional().default(true) },
@@ -255,7 +254,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
 
   // ── INTEGRATIONS ──────────────────────────────────────────────────────────
 
-  server.registerTool('read_integration_data', {
+  registerTool('read_integration_data', {
     title: 'Leer datos de integraciones',
     description: 'Devuelve datos sincronizados de plugins activos.',
     inputSchema: {
@@ -273,7 +272,7 @@ function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
     return ok(JSON.stringify({ connectedProviders: accounts.map((a) => a.provider), pendingItems: checklist }))
   })
 
-  server.registerTool('trigger_plugin_sync', {
+  registerTool('trigger_plugin_sync', {
     title: 'Sincronizar plugin',
     description: 'Fuerza la re-sincronización de un plugin.',
     inputSchema: { provider: z.enum(['notion', 'todoist', 'slack', 'gcal', 'github', 'all']), idempotencyKey: z.string().uuid() },
