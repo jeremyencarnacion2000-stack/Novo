@@ -73,7 +73,7 @@ export const planningOperations = {
       repsDone: text, weight: z.number().finite().min(0).nullable().optional(), notes: text }).strict()).max(100).default([]),
   }).strict(),
   create_scheduled_task: task.extend({ title }).strict(),
-  update_scheduled_task: z.object({ id, changes: updates(task.shape) }).strict(),
+  update_scheduled_task: z.object({ id, changes: updates(task.shape), revision: instantSchema.optional() }).strict(),
   archive_task: z.object({ id }).strict(),
   reschedule_tasks: z.object({ tasks: z.array(z.object({ id, scheduledStart: instantSchema, scheduledEnd: instantSchema }).strict()).min(1).max(50)
     .refine((v) => new Set(v.map((x) => x.id)).size === v.length, 'Duplicate task IDs') }).strict(),

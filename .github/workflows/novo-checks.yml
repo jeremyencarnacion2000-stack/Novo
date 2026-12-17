@@ -13,6 +13,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: novo
+          POSTGRES_PASSWORD: novo
+          POSTGRES_DB: novo_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U novo -d novo_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DATABASE_URL: postgresql://novo:novo@127.0.0.1:5432/novo_checks
       NEXTAUTH_SECRET: isolated-ci-placeholder-never-used-in-production
@@ -37,3 +51,13 @@ jobs:
         run: npm test -- --runInBand --silent
       - name: OAuth session across production bundles
         run: npm run test:oidc-bundles
+
+      - name: Isolated planning persistence and approval tests
+        env:
+          DATABASE_URL_TEST: postgresql://novo:novo@127.0.0.1:5432/novo_e2e
+          NOVO_ISOLATED_E2E: 'true'
+          NOVO_TEST_DB_IDENTITY: ci-e2e
+        run: |
+          # Fresh disposable CI database. Historical migrations assume pre-existing tables.
+          node scripts/run-isolated-db-command.mjs node node_modules/prisma/build/index.js db push --skip-generate
+          npm run test:mcp:planning:e2e

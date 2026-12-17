@@ -17,6 +17,9 @@ const fixedScopes: Record<string, string[]> = {
   preview_planning_period: ['tasks:read', 'routines:read', 'calendar:read'],
   // The operation-specific scopes are checked by the handler.
   preview_planning_action: [], get_planning_action_status: [],
+  preview_planning_batch: [], propose_planning_batch: [], list_planning_actions: [],
+  get_planning_actions_status: [], cancel_planning_action: [], retry_planning_action: [],
+  preview_task_durations: ['tasks:read']
 }
 
 export function scopesForTool(name: string): string[] {
