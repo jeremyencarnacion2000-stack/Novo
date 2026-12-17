@@ -4,6 +4,8 @@ import { getServerSession } from 'next-auth'
 import { decidePlanningProposal } from '../planning-proposals'
 import { POST } from '@/app/api/mcp/actions/[id]/route'
 
+jest.mock('@/lib/mcp/planning-review-data', () => ({ validateReviewedPlanningAction: jest.fn() }))
+jest.mock('@/lib/mcp/planning-failure', () => ({ recordPlanningFailure: jest.fn() }))
 jest.mock('next-auth', () => ({ getServerSession: jest.fn() }))
 jest.mock('@/lib/auth', () => ({ authOptions: {} }))
 jest.mock('../resource', () => ({ getIssuer: () => 'https://novo.test' }))

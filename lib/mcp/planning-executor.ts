@@ -235,6 +235,7 @@ export async function executePlanningOperation(tx: Tx, userId: string, operation
     case 'archive_task': {
       id = p.id
       const before = await begin(tx, userId, 'task', id)
+      if (operation === 'update_scheduled_task' && p.revision && new Date(before.updatedAt).toISOString() !== new Date(p.revision).toISOString()) fail('resource_changed')
       if (operation === 'archive_task') await tx.task.update({ where: { id }, data: { archivedAt: new Date() } })
       else {
         await validateLinks(tx, userId, p.changes, 'task', id)
@@ -329,7 +330,7 @@ export async function executePlanningOperation(tx: Tx, userId: string, operation
       await capture('recommendation', id, before); break
     }
   }
-  return { result: { resourceId: id!, affected: undo.length }, undo }
+  return { result: { resourceId: id!, affected: undo.length, resources: undo.map(({ type, id }) => ({ type, id })) }, undo }
 }
 
 const restoreFields: Record<Exclude<Entity, 'workout'>, string[]> = {
@@ -393,4 +394,13 @@ export async function revertPlanningOperation(tx: Tx, userId: string, undo: Plan
     else if (type === 'goal') await tx.goal.update({ where: { id }, data })
     else await tx.calendarEvent.update({ where: { id }, data })
   }
+}
+
+/** Read committed resources back after the write transaction has completed. */
+export async function verifyPlanningPersistence(tx: Tx, userId: string, entries: PlanningUndo) {
+  for (const entry of entries) {
+    const current = await snapshot(tx, userId, entry.type, entry.id)
+    if (!current || stableSnapshot(current) !== stableSnapshot(entry.after)) return false
+  }
+  return entries.length > 0
 }

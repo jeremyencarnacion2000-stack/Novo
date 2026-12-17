@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { authOptions } from '@/lib/auth'
 import { getIssuer } from '@/lib/mcp/resource'
+import { validateReviewedPlanningAction } from '@/lib/mcp/planning-review-data'
+import { recordPlanningFailure } from '@/lib/mcp/planning-failure'
 import { decidePlanningProposal } from '@/lib/mcp/planning-proposals'
 import { PlanningError } from '@/lib/mcp/planning-executor'
 
@@ -18,9 +20,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   if (!decision.success) return NextResponse.json({ error: 'invalid_decision' }, { status: 400 })
   let code = 'updated'
   try {
+    if (decision.data === 'approve') await validateReviewedPlanningAction(session.user.id, id)
     await decidePlanningProposal(session.user.id, id, decision.data)
   } catch (error) {
     code = error instanceof PlanningError ? error.code : 'action_unavailable'
+    if (decision.data === 'approve') await recordPlanningFailure(session.user.id, id, code).catch(() => undefined)
   }
   const target = new URL('/settings/mcp/actions/' + encodeURIComponent(id), getIssuer())
   target.searchParams.set('result', code)

@@ -106,3 +106,57 @@ it('persists and reverses calendar blocks and atomic bulk rescheduling', async (
   await decidePlanningProposal(owner, bulk.proposalId, 'revert')
   expect(await prisma.task.count({ where: { userId: owner, id: { in: ids }, scheduledStart: null } })).toBe(2)
 })
+
+it('reviews a recovered batch without applying excluded items and verifies committed resources', async () => {
+  const a = await propose('create_goal', { title: 'Fixture batch goal' })
+  const b = await propose('create_project', { title: 'Fixture batch project' })
+  const { recoverPlanningBatch, decidePlanningBatch } = await import('@/lib/mcp/planning-batch')
+  const batch = await recoverPlanningBatch(owner, [a.proposalId, b.proposalId], randomUUID())
+  expect(await prisma.goal.count({ where: { userId: owner, title: 'Fixture batch goal' } })).toBe(0)
+  await expect(decidePlanningProposal(owner, a.proposalId, 'approve')).rejects.toMatchObject({ code: 'invalid_proposal_state' })
+  const applied = await decidePlanningBatch(owner, batch.id, 'approve', [0])
+  expect(applied.status).toBe('applied')
+  expect(await prisma.goal.count({ where: { userId: owner, title: 'Fixture batch goal' } })).toBe(1)
+  expect(await prisma.project.count({ where: { userId: owner, title: 'Fixture batch project' } })).toBe(0)
+  const result = applied.result as { items: { proposalId?: string }[] }
+  const child = await prisma.mcpActionProposal.findFirstOrThrow({ where: { id: result.items[0].proposalId, userId: owner } })
+  expect(child.result).toMatchObject({ verification: 'verified' })
+  await decidePlanningBatch(owner, batch.id, 'approve', [0])
+  expect(await prisma.goal.count({ where: { userId: owner, title: 'Fixture batch goal' } })).toBe(1)
+  expect((await decidePlanningBatch(owner, batch.id, 'revert')).status).toBe('reverted')
+})
+
+it('validates batch scopes and exposes batched status without executing proposals', async () => {
+  const input = { items: [{ operation: 'create_goal', payload: { title: 'Fixture status goal' } }], idempotencyKey: randomUUID() }
+  const response = await tool(token, 'propose_planning_batch', input)
+  expect(response.isError).not.toBe(true)
+  const id = JSON.parse(response.content[0].text).proposalId
+  const status = await tool(token, 'get_planning_actions_status', { ids: [id] })
+  expect(JSON.parse(status.content[0].text).actions[0].status).toBe('pending')
+  expect(await prisma.goal.count({ where: { userId: owner, title: 'Fixture status goal' } })).toBe(0)
+  const denied = await tool(token, 'preview_planning_action', { operation: 'create_goal',
+    payload: { title: 'Fixture status goal', idempotencyKey: randomUUID() } })
+  expect(JSON.parse(denied.content[0].text)).toMatchObject({ valid: true })
+})
+
+
+it('resolves reviewed batch links to the actual created resources', async () => {
+  const response = await tool(token, 'propose_planning_batch', {
+    idempotencyKey: randomUUID(), items: [
+      { operation: 'create_goal', payload: { title: 'Fixture linked goal' } },
+      { operation: 'create_project', payload: { title: 'Fixture linked project' }, dependsOn: [0], bindings: [{ field: 'goalId', from: 0 }] },
+      { operation: 'create_scheduled_task', payload: { title: 'Fixture linked task' }, dependsOn: [0, 1],
+        bindings: [{ field: 'goalId', from: 0 }, { field: 'projectId', from: 1 }] },
+    ],
+  })
+  const id = JSON.parse(response.content[0].text).proposalId
+  const { decidePlanningBatch } = await import('@/lib/mcp/planning-batch')
+  const applied = await decidePlanningBatch(owner, id, 'approve', [0, 1, 2])
+  expect(applied.status).toBe('applied')
+  const goal = await prisma.goal.findFirstOrThrow({ where: { userId: owner, title: 'Fixture linked goal' } })
+  const project = await prisma.project.findFirstOrThrow({ where: { userId: owner, title: 'Fixture linked project' } })
+  const task = await prisma.task.findFirstOrThrow({ where: { userId: owner, title: 'Fixture linked task' } })
+  expect(project.goalId).toBe(goal.id)
+  expect(task.goalId).toBe(goal.id)
+  expect(task.projectId).toBe(project.id)
+})

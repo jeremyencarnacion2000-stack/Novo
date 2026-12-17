@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getIssuer, getMcpResourceUri } from './resource'
+import { localPlanningOperations } from './planning-batch-contract'
 import { planningOperations, scopeForOperation, requiredScopesForOperation, type PlanningOperation } from './planning-contracts'
-import { executePlanningOperation, PlanningError, revertPlanningOperation, type PlanningUndo } from './planning-executor'
+import { executePlanningOperation, PlanningError, revertPlanningOperation, verifyPlanningPersistence, type PlanningUndo } from './planning-executor'
 import { syncApprovedCalendarEvent } from './google-planning-sync'
 import { syncPlugin, syncAllPlugins } from '@/lib/plugins/plugin-orchestrator'
 import { after } from 'next/server'
@@ -18,19 +19,19 @@ function canonical(value: unknown): string {
     .sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => JSON.stringify(k) + ':' + canonical(v)).join(',') + '}'
   return JSON.stringify(value)
 }
-const fingerprint = (operation: string, payload: unknown) =>
+export const planningFingerprint = (operation: string, payload: unknown) =>
   createHash('sha256').update(canonical({ operation, payload })).digest('hex')
 
-async function lock(tx: Tx, userId: string) {
+export async function lockPlanningUser(tx: Tx, userId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'novo:mcp:planning:' + userId}))`
 }
 export async function preparePlanningProposal(actor: ProposalActor, operation: PlanningOperation, raw: unknown, idempotencyKey: string,
   origin: 'mcp' | 'web' = 'mcp') {
   const payload = planningOperations[operation].parse(raw)
   const requiredScope = scopeForOperation(operation)
-  const hash = fingerprint(operation, payload)
+  const hash = planningFingerprint(operation, payload)
   return prisma.$transaction(async (tx) => {
-    await lock(tx, actor.userId)
+    await lockPlanningUser(tx, actor.userId)
     const existing = await tx.mcpActionProposal.findUnique({ where: {
       userId_clientId_idempotencyKey: { userId: actor.userId, clientId: actor.clientId, idempotencyKey },
     } })
@@ -44,15 +45,17 @@ export async function preparePlanningProposal(actor: ProposalActor, operation: P
 }
 
 export function proposalPresentation(row: { id: string; status: string; operation: string; expiresAt: Date; result: unknown }) {
-  return { proposalId: row.id, operation: row.operation, status: row.status, expiresAt: row.expiresAt,
-    reviewUrl: getIssuer() + '/settings/mcp/actions/' + encodeURIComponent(row.id), result: row.result }
+  const status = row.status === 'pending' && row.expiresAt <= new Date() ? 'expired' : row.status
+  return { proposalId: row.id, operation: row.operation, status, expiresAt: row.expiresAt,
+    reviewUrl: getIssuer() + '/settings/mcp/actions/' + encodeURIComponent(row.id),
+    nextAction: status === 'pending' ? 'owner_review_in_novo' : status === 'expired' ? 'prepare_new_review' : null, result: row.result }
 }
 
 // A proposal is not a durable grant. Recheck the original credential's
 // permissions at approval time, including revocation and expiry.
-async function stillAuthorized(tx: Tx, row: { userId: string; clientId: string; tokenId: string | null; grantId: string | null; accessTokenHash: string | null; origin: string; requiredScope: string; operation: string }) {
+export async function isPlanningProposalAuthorized(tx: Tx, row: { userId: string; clientId: string; tokenId: string | null; grantId: string | null; accessTokenHash: string | null; origin: string; requiredScope: string; operation: string }) {
   if (!(row.operation in planningOperations)) return false
-  if (row.origin === 'web') return row.clientId === 'novo-web' && !row.tokenId && !row.grantId && !row.accessTokenHash && WEB_PLANNING_OPERATIONS.includes(row.operation)
+  if (row.origin === 'web') return row.clientId === 'novo-web' && !row.tokenId && !row.grantId && !row.accessTokenHash && (WEB_PLANNING_OPERATIONS.includes(row.operation) || localPlanningOperations.some(op => op === row.operation))
   const required = requiredScopesForOperation(row.operation as PlanningOperation)
   if (row.tokenId) {
     if (row.clientId !== 'novo-device:' + row.tokenId) return false
@@ -123,23 +126,24 @@ export async function decidePlanningProposal(userId: string, id: string, decisio
   }
   let effects: PlanningUndo | undefined
   const decided = await prisma.$transaction(async (tx) => {
-    await lock(tx, userId)
+    await lockPlanningUser(tx, userId)
     const row = await tx.mcpActionProposal.findFirst({ where: { id, userId } })
     if (!row) throw new PlanningError('proposal_not_found')
     if (decision === 'revert' && row.status === 'reverted') return row
     if (decision !== 'revert' && ['applied', 'rejected', 'reverted', 'expired'].includes(row.status)) return row
+    if (decision === 'approve' && !['pending', 'failed'].includes(row.status)) throw new PlanningError('invalid_proposal_state')
     if (decision === 'revert' && row.status !== 'applied') throw new PlanningError('invalid_proposal_state')
     if (decision !== 'revert' && row.expiresAt <= new Date()) {
       return tx.mcpActionProposal.update({ where: { id }, data: { status: 'expired', decidedAt: new Date() } })
     }
     if (decision === 'reject') {
-      if (row.status !== 'pending') throw new PlanningError('invalid_proposal_state')
+      if (!['pending', 'failed'].includes(row.status)) throw new PlanningError('invalid_proposal_state')
       return tx.mcpActionProposal.update({ where: { id }, data: { status: 'rejected', decidedAt: new Date() } })
     }
-    if (decision === 'approve' && !(await stillAuthorized(tx, row))) throw new PlanningError('permission_revoked')
+    if (decision === 'approve' && !(await isPlanningProposalAuthorized(tx, row))) throw new PlanningError('permission_revoked')
     if (!(row.operation in planningOperations)) throw new PlanningError('unknown_operation')
     const operation = row.operation as PlanningOperation
-    if (scopeForOperation(operation) !== row.requiredScope || fingerprint(operation, row.payload) !== row.fingerprint) {
+    if (scopeForOperation(operation) !== row.requiredScope || planningFingerprint(operation, row.payload) !== row.fingerprint) {
       throw new PlanningError('invalid_proposal')
     }
     if (decision === 'revert') {
@@ -154,24 +158,46 @@ export async function decidePlanningProposal(userId: string, id: string, decisio
     effects = undo
     await tx.mcpAuditLog.create({ data: { userId, clientId: row.clientId, tokenId: row.tokenId, tool: operation,
       action: 'approve', resourceType: 'planning', resourceId: result.resourceId, requestId: id,
-      resultStatus: 'succeeded', completedAt: new Date() } })
+      resultStatus: 'pending' } })
     return tx.mcpActionProposal.update({ where: { id }, data: { status: 'applied', decidedAt: new Date(),
-      result: result as Prisma.InputJsonValue, undo: undo as unknown as Prisma.InputJsonValue } })
+      result: { ...result, verification: 'pending' } as Prisma.InputJsonValue, undo: undo as unknown as Prisma.InputJsonValue } })
   })
+  if (decision === 'approve' && decided.status === 'applied' && Array.isArray(decided.undo)) {
+    const entries = decided.undo as unknown as PlanningUndo
+    const result = decided.result as Record<string, unknown> | null
+    if (result?.verification === 'pending' || result?.verification === 'unconfirmed') {
+      try {
+        const verified = await verifyPlanningPersistence(prisma, userId, entries)
+        const updated = await prisma.$transaction(async tx => {
+          const row = await tx.mcpActionProposal.update({ where: { id }, data: {
+            result: { ...result, verification: verified ? 'verified' : 'unconfirmed' } as Prisma.InputJsonValue,
+          } })
+          await tx.mcpAuditLog.updateMany({ where: { userId, requestId: id, action: 'approve' }, data: {
+            resultStatus: verified ? 'succeeded' : 'unconfirmed', completedAt: new Date(),
+          } })
+          return row
+        })
+        if (effects) schedulePlanningEffects(userId, effects, false)
+        return updated
+      } catch {
+        // The write committed. Keep the verification pending for a safe read-back retry.
+      }
+    }
+  }
   if (effects) schedulePlanningEffects(userId, effects, decision === 'revert')
   return decided
 }
 
 async function syncCalendarProposal(userId: string, id: string) {
   const claim = await prisma.$transaction(async (tx) => {
-    await lock(tx, userId)
+    await lockPlanningUser(tx, userId)
     const row = await tx.mcpActionProposal.findFirst({ where: { id, userId } })
     if (!row) throw new PlanningError('proposal_not_found')
     if (['applied', 'rejected', 'expired'].includes(row.status)) return { row, dispatch: false as const }
     if (row.status === 'running' && row.decidedAt && Date.now() - +row.decidedAt < 120000) return { row, dispatch: false as const }
     if (!['pending', 'uncertain', 'running'].includes(row.status) || row.expiresAt <= new Date()) throw new PlanningError('proposal_expired')
-    if (row.requiredScope !== 'calendar:google:write' || !(await stillAuthorized(tx, row))) throw new PlanningError('permission_revoked')
-    if (fingerprint('sync_calendar_block', row.payload) !== row.fingerprint) throw new PlanningError('invalid_proposal')
+    if (row.requiredScope !== 'calendar:google:write' || !(await isPlanningProposalAuthorized(tx, row))) throw new PlanningError('permission_revoked')
+    if (planningFingerprint('sync_calendar_block', row.payload) !== row.fingerprint) throw new PlanningError('invalid_proposal')
     const payload = planningOperations.sync_calendar_block.parse(row.payload)
     const event = await tx.calendarEvent.findFirst({ where: { id: payload.id, userId, source: 'novo' } })
     if (!event) throw new PlanningError('resource_not_found')
@@ -184,7 +210,7 @@ async function syncCalendarProposal(userId: string, id: string) {
   try {
     const result = await syncApprovedCalendarEvent(userId, claim.event)
     return await prisma.$transaction(async (tx) => {
-      await lock(tx, userId)
+      await lockPlanningUser(tx, userId)
       const current = await tx.calendarEvent.findFirst({ where: { id: claim.event.id, userId } })
       if (!current) throw new PlanningError('resource_not_found')
       await tx.calendarEvent.update({ where: { id: current.id }, data: { googleEventId: result.googleEventId } })
@@ -204,13 +230,13 @@ async function syncCalendarProposal(userId: string, id: string) {
 
 async function syncIntegrationProposal(userId: string, id: string) {
   const claim = await prisma.$transaction(async (tx) => {
-    await lock(tx, userId)
+    await lockPlanningUser(tx, userId)
     const row = await tx.mcpActionProposal.findFirst({ where: { id, userId } })
     if (!row) throw new PlanningError('proposal_not_found')
     if (row.status !== 'pending') return { row, dispatch: false as const }
     if (row.expiresAt <= new Date()) throw new PlanningError('proposal_expired')
-    if (row.requiredScope !== 'integrations:write' || !(await stillAuthorized(tx, row))) throw new PlanningError('permission_revoked')
-    if (fingerprint('sync_integration', row.payload) !== row.fingerprint) throw new PlanningError('invalid_proposal')
+    if (row.requiredScope !== 'integrations:write' || !(await isPlanningProposalAuthorized(tx, row))) throw new PlanningError('permission_revoked')
+    if (planningFingerprint('sync_integration', row.payload) !== row.fingerprint) throw new PlanningError('invalid_proposal')
     const { provider } = planningOperations.sync_integration.parse(row.payload)
     const running = await tx.mcpActionProposal.update({ where: { id }, data: { status: 'running', decidedAt: new Date() } })
     return { row: running, dispatch: true as const, provider }

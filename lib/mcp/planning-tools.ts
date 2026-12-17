@@ -8,6 +8,7 @@ import { preparePlanningProposal, proposalPresentation, type ProposalActor } fro
 import { PlanningError } from './planning-executor'
 import { scopedToolRegistrar, scopeChallenge } from './tool-authorization'
 import { instantSchema, timezoneSchema } from '@/lib/planning/schedule'
+import { taskDuration } from '@/lib/planning/task-duration'
 import { loadPlanningSchedule, previewPlanningPeriod } from '@/lib/planning/context'
 
 const reply = (value: unknown): CallToolResult => ({ content: [{ type: 'text', text: JSON.stringify(value) }] })
@@ -25,13 +26,15 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
 
   registerTool('preview_planning_action', {
     description: 'Valida el formato de una operación sin guardar ni ejecutar nada. No comprueba propiedad, conflictos ni disponibilidad externa.',
-    inputSchema: { operation: z.enum(Object.keys(planningOperations) as [PlanningOperation, ...PlanningOperation[]]), payload: z.record(z.unknown()) },
+    inputSchema: { operation: z.enum(Object.keys(planningOperations) as [PlanningOperation, ...PlanningOperation[]]), payload: z.record(z.unknown()), idempotencyKey: z.string().uuid().optional() },
     annotations: { readOnlyHint: true, idempotentHint: true },
   }, async ({ operation, payload }): Promise<CallToolResult> => {
     const required = requiredScopesForOperation(operation)
     const denied = requireScopes(...required)
     if (denied) return denied
-    const result = planningOperations[operation].safeParse(payload)
+    const { idempotencyKey: key, ...data } = payload
+    if (key !== undefined && !z.string().uuid().safeParse(key).success) return error('invalid_idempotency_key')
+    const result = planningOperations[operation].safeParse(data)
     return reply(result.success
       ? { valid: true, mode: 'validation_only', operation, requiredScopes: required }
       : { valid: false, mode: 'validation_only', operation, issues: result.error.issues.map(({ path, code }) => ({ path, code })) })
@@ -65,6 +68,11 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
   }, async ({ id }): Promise<CallToolResult> => {
     const row = await prisma.mcpActionProposal.findFirst({ where: { id, userId, clientId: actor.clientId, origin: 'mcp' } })
     if (!row) return error('proposal_not_found')
+    if (row.operation === 'planning_batch') {
+      const { readPlanningBatch, batchRequiredScopes, planningBatchPresentation } = await import('./planning-batch')
+      const denied = requireScopes(...batchRequiredScopes(readPlanningBatch(row.payload).items))
+      return denied ?? reply(planningBatchPresentation(row))
+    }
     const denied = requireScopes(...requiredScopesForOperation(row.operation as PlanningOperation))
     return denied ?? reply(proposalPresentation(row))
   })
@@ -97,6 +105,21 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
     return reply({ projects })
   })
 
+  registerTool('preview_task_durations', {
+    description: 'Calcula duraciones faltantes a partir de horarios válidos. Devuelve propuestas revisables, sin modificar tareas.',
+    inputSchema: { limit: z.number().int().min(1).max(100).default(50) }, annotations: { readOnlyHint: true },
+  }, async ({ limit }): Promise<CallToolResult> => {
+    const tasks = await prisma.task.findMany({ where: { userId, archivedAt: null, estimatedMinutes: null,
+      scheduledStart: { not: null }, scheduledEnd: { not: null } }, take: 500, orderBy: { id: 'asc' },
+      select: { id: true, title: true, estimatedMinutes: true, scheduledStart: true, scheduledEnd: true, updatedAt: true } })
+    const proposals = tasks.flatMap(task => {
+      const duration = taskDuration(task)
+      return duration?.source === 'schedule' ? [{ title: task.title, source: 'schedule', operation: 'update_scheduled_task',
+        payload: { id: task.id, revision: task.updatedAt.toISOString(), changes: { estimatedMinutes: duration.minutes } } }] : []
+    })
+    return reply({ proposals: proposals.slice(0, limit), total: proposals.length, truncated: tasks.length === 500 || proposals.length > limit, requiresApproval: true })
+  })
+
   registerTool('read_twin_planning_context', {
     description: 'Consulta preferencias, restricciones y estado registrado del Twin, sin inferir datos ausentes.',
     inputSchema: {}, annotations: { readOnlyHint: true },
@@ -110,7 +133,15 @@ export function registerPlanningTools(server: McpServer, actor: ProposalActor, s
         energyCurve: true, metrics: true, bottlenecks: true, updatedAt: true } }),
     ])
     await read('read_twin_planning_context', 'cognitive_twin')
-    return reply({ profile, state, twin })
+    return reply({ profile, state, twin, availability: {
+      profile: profile ? 'recorded' : 'not_recorded', state: state ? 'recorded' : 'not_recorded',
+      twin: twin?.isInitialized ? 'initialized' : 'not_initialized',
+    }, provenance: {
+      profile: profile ? { source: 'cognitive_profile', updatedAt: profile.updatedAt } : null,
+      state: state ? { source: state.source, recordedAt: state.createdAt, completeness: state.completeness } : null,
+      twin: twin ? { source: 'historical_twin', updatedAt: twin.updatedAt, confidenceIsClinical: false,
+        interpretation: 'Historical signals; not a current self-report or medical diagnosis.' } : null,
+    } })
   })
 
   registerTool('read_recommendation_history', {

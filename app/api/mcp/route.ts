@@ -7,8 +7,9 @@ import { prisma } from '@/lib/prisma'
 import { validateMcpBearerToken, wwwAuthenticateHeader } from '@/lib/mcp/auth'
 import { isSameDay } from 'date-fns'
 import { auditMcpRead, recordMcpSecurityEvent } from '@/lib/mcp/audit'
-import { rateLimit } from '@/lib/rate-limit'
+import { limitMcpTraffic, mcpTrafficKind } from '@/lib/mcp/traffic-limit'
 import { prepareMcpRequest } from '@/lib/mcp/request-guard'
+import { registerPlanningBatchTools } from '@/lib/mcp/planning-batch-tools'
 import { registerPlanningTools } from '@/lib/mcp/planning-tools'
 import { preparePlanningProposal, proposalPresentation, type ProposalActor } from '@/lib/mcp/planning-proposals'
 import { requiredScopesForOperation, type PlanningOperation } from '@/lib/mcp/planning-contracts'
@@ -26,10 +27,11 @@ function ok(text: string): CallToolResult {
 }
 
 function buildServer(userId: string, scopes: string[], actor: ProposalActor) {
-  const server = new McpServer({ name: 'novo-cognitive-os', version: '2.1.0' })
+  const server = new McpServer({ name: 'novo-cognitive-os', version: '2.2.0' })
   const registerTool = scopedToolRegistrar(server, scopes)
   const has = (scope: string) => scopes.includes(scope)
   registerPlanningTools(server, actor, scopes)
+  registerPlanningBatchTools(server, actor, scopes)
   const legacyPriority = (n: number) => n === 3 ? 'high' : n === 2 ? 'medium' : 'low'
   const legacyDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) ? s + 'T00:00:00Z' : s
   async function prepareLegacy(operation: PlanningOperation, payload: unknown, key: string): Promise<CallToolResult> {
@@ -354,10 +356,11 @@ async function handle(req: Request): Promise<Response> {
   }
   const clientId = auth.authInfo.clientId || 'oauth-client'
   const tokenId = auth.kind === 'pat' ? auth.tokenId : undefined
-  const perToken = rateLimit(`mcp:client:${clientId}`, 60, 60_000)
-  const perUser = rateLimit(`mcp:user:${auth.userId}`, 120, 60_000)
-  if (!perToken.allowed || !perUser.allowed) {
-    return new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': String(Math.ceil(Math.max(perToken.resetIn, perUser.resetIn) / 1000)) } })
+  const body = request.method === 'POST' ? await request.clone().json().catch(() => null) : null
+  const retryAfter = limitMcpTraffic(auth.userId, clientId, mcpTrafficKind(body))
+  if (retryAfter !== null) {
+    return new Response(JSON.stringify({ error: 'rate_limited', retryAfter }), { status: 429,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': String(retryAfter), 'Cache-Control': 'no-store' } })
   }
   const server = buildServer(auth.userId, auth.authInfo.scopes, { userId: auth.userId, clientId, tokenId,
     grantId: auth.kind === 'oauth' ? auth.grantId : undefined,
@@ -367,6 +370,12 @@ async function handle(req: Request): Promise<Response> {
   return transport.handleRequest(request, { authInfo: auth.authInfo })
 }
 
-export const GET = handle
-export const POST = handle
-export const DELETE = handle
+async function safeHandle(req: Request): Promise<Response> {
+  try { return await handle(req) } catch {
+    return new Response(JSON.stringify({ error: 'unavailable' }), { status: 503,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': '3', 'Cache-Control': 'no-store' } })
+  }
+}
+export const GET = safeHandle
+export const POST = safeHandle
+export const DELETE = safeHandle
