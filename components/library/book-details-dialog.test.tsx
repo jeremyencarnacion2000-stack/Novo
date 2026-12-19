@@ -11,8 +11,10 @@ const book = { id: 'example', title: 'Example book', status: 'reading', currentP
 describe('Book details', () => {
   const originalFetch = global.fetch
   const originalResizeObserver = global.ResizeObserver
+  const originalMotionMode = document.documentElement.getAttribute('data-novo-motion')
 
   beforeAll(() => {
+    document.documentElement.setAttribute('data-novo-motion', 'off')
     global.ResizeObserver = class {
       observe() {}
       unobserve() {}
@@ -22,6 +24,8 @@ describe('Book details', () => {
 
   afterAll(() => {
     global.ResizeObserver = originalResizeObserver
+    if (originalMotionMode === null) document.documentElement.removeAttribute('data-novo-motion')
+    else document.documentElement.setAttribute('data-novo-motion', originalMotionMode)
   })
 
   afterEach(() => {
@@ -48,7 +52,7 @@ describe('Book details', () => {
     const user = userEvent.setup()
     render(<BookDetailsDialog book={book} isOpen onClose={jest.fn()} onUpdate={onUpdate} />)
 
-    expect(await screen.findByText('Page 510 · Total unknown')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Page 510 · Total unknown')).toBeVisible())
     expect(screen.queryByRole('slider')).not.toBeInTheDocument()
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Go to page' }), { target: { value: '520' } })
     await user.click(screen.getByRole('tab', { name: 'Page Notes' }))
