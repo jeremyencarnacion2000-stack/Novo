@@ -4,6 +4,7 @@ import type React from "react"
 
 import { useState, useEffect, useRef } from "react"
 import { useSession } from "next-auth/react"
+import { useSearchParams } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +12,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Plus, Trash2, Calendar, RefreshCw, Briefcase, GraduationCap, ListChecks, CheckSquare } from "lucide-react"
-import type { ChecklistItem } from "@/types/checklist"
 import { DataIntegrator, type IntegratedTask } from "@/lib/data-integrator"
 import { sileo } from "@/lib/sileo-bell"
 import { TiltCard } from "@/components/ui/tilt-card"
@@ -21,6 +21,11 @@ import { ChecklistTaskDetail } from "@/components/checklist-task-detail"
 
 export default function ChecklistClient() {
   const { data: session } = useSession()
+  return session?.user?.id ? <ChecklistForOwner key={session.user.id} userId={session.user.id} /> : null
+}
+
+function ChecklistForOwner({ userId }: { userId: string }) {
+  const params = useSearchParams()
   const { twin } = useCognitiveTwin()
   const [isClient, setIsClient] = useState(false)
   const [items, setItems] = useState<IntegratedTask[]>([])
@@ -30,6 +35,25 @@ export default function ChecklistClient() {
   const loadRequestIdRef = useRef(0)
   const pendingToggleIdsRef = useRef(new Set<string>())
   const [selectedTask, setSelectedTask] = useState<IntegratedTask | null>(null)
+  const taskIds = params?.getAll("taskId") ?? []
+  const itemIds = params?.getAll("itemId") ?? []
+  const targets = taskIds.length + itemIds.length
+  // Resolve only inside the current account's daily queue. A linked checklist
+  // item and a standalone task have different UI IDs for the same Task.
+  const linkedTask = targets === 1 ? items.find(item =>
+    taskIds[0]
+      ? item.taskId === taskIds[0] || item.task?.id === taskIds[0] ||
+        (item.source === "standalone" && item.originalId === taskIds[0])
+      : !!itemIds[0] && item.source === "manual" && item.id === itemIds[0]
+  ) : undefined
+  const closeDetail = () => {
+    setSelectedTask(null)
+    if (!targets) return
+    const url = new URL(window.location.href)
+    url.searchParams.delete("taskId")
+    url.searchParams.delete("itemId")
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash)
+  }
   useEffect(() => {
     setIsClient(true)
     return () => { loadRequestIdRef.current += 1 }
@@ -37,7 +61,7 @@ export default function ChecklistClient() {
 
   // Load tasks on mount and listen to voice execution events
   useEffect(() => {
-    if (session?.user?.id && isClient) {
+    if (isClient) {
       loadTasks()
 
       const handleVoiceCommand = (e: any) => {
@@ -58,15 +82,13 @@ export default function ChecklistClient() {
         window.removeEventListener("voice-command-executed", handleVoiceCommand)
       }
     }
-  }, [session?.user?.id, isClient])
+  }, [userId, isClient])
 
   const loadTasks = async () => {
-    if (!session?.user?.id) return
-
     const requestId = ++loadRequestIdRef.current
     setIsLoading(true)
     try {
-      const tasks = await DataIntegrator.getDailyTasks(session.user.id)
+      const tasks = await DataIntegrator.getDailyTasks(userId)
       if (requestId !== loadRequestIdRef.current) return
       setItems(Array.isArray(tasks) ? tasks : [])
     } catch (error) {
@@ -84,7 +106,7 @@ export default function ChecklistClient() {
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (isAdding || !newItemText.trim() || !session?.user?.id) return
+    if (isAdding || !newItemText.trim()) return
     setIsAdding(true)
     const textToCreate = newItemText
       const tempId = `temp-${Date.now()}`
@@ -103,11 +125,11 @@ export default function ChecklistClient() {
       sileo.success({ title: "Task Added", description: "Task successfully registered to your daily queue." })
 
     try {
-        const createdTask = await DataIntegrator.createManualTask(session.user.id, {
+        const createdTask = await DataIntegrator.createManualTask(userId, {
           text: textToCreate,
           completed: false,
           priority: "medium",
-          userId: session.user.id
+          userId
         })
         
         // Swap out the temp ID for the server/DB-generated ID to prevent duplicate keys or sync issues
@@ -124,7 +146,6 @@ export default function ChecklistClient() {
   }
 
   const handleToggleComplete = async (task: IntegratedTask) => {
-    if (!session?.user?.id) return
     if (pendingToggleIdsRef.current.has(task.id)) return
     pendingToggleIdsRef.current.add(task.id)
 
@@ -148,7 +169,7 @@ export default function ChecklistClient() {
 
     // Sync with source
     try {
-      await DataIntegrator.toggleTaskCompletion(session.user.id, task)
+      await DataIntegrator.toggleTaskCompletion(userId, task)
     } catch (error) {
       // Revert optimistic update on error
       setItems(previousItems)
@@ -161,14 +182,14 @@ export default function ChecklistClient() {
   const handleDelete = async (id: string) => {
     // Only manual tasks can be deleted from here for now
     const task = items.find((i) => i.id === id)
-    if (task && task.source === "manual" && session?.user?.id) {
+    if (task && task.source === "manual") {
       const previousItems = items
       // Optimistic delete
       setItems(prev => prev.filter(item => item.id !== id))
       sileo.info({ title: "Task Deleted", description: "Task successfully deleted." })
 
       try {
-        await DataIntegrator.deleteManualTask(session.user.id, id)
+        await DataIntegrator.deleteManualTask(userId, id)
       } catch (error) {
         console.error('Error deleting task:', error)
         setItems(previousItems)
@@ -276,6 +297,11 @@ export default function ChecklistClient() {
         </div>
       </div>
 
+      {!isLoading && targets > 0 && !linkedTask && (
+        <p role="status" className="text-sm text-muted-foreground">
+          La tarea no está disponible en esta lista. Sincroniza para volver a buscarla.
+        </p>
+      )}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -394,7 +420,7 @@ export default function ChecklistClient() {
           </div>
         </CardContent>
       </Card>
-      <ChecklistTaskDetail task={selectedTask} onClose={() => setSelectedTask(null)} />
+      <ChecklistTaskDetail task={selectedTask ?? linkedTask ?? null} onClose={closeDetail} />
     </div>
   )
 }

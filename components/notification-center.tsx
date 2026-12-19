@@ -5,6 +5,7 @@ import {
   X, CheckCheck, Trash2, RefreshCw
 } from 'lucide-react'
 import { useSession } from 'next-auth/react'
+import { useRouter } from 'next/navigation'
 import {
   motion,
   AnimatePresence,
@@ -19,6 +20,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { appleLiquidMotion } from '@/lib/design-tokens'
 import { LiquidNotification } from '@/components/ui/liquid-notification'
 import { useNovoMotionPolicy } from '@/hooks/use-novo-motion-policy'
+import { isTaskOverdue } from '@/lib/planning/task-deadline'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 export type NotificationType =
@@ -42,20 +44,21 @@ export interface AppNotification {
 }
 
 // ── Icon + colour map ──────────────────────────────────────────────────────────
-// Restrained 3-tone system (matches dashboard-shell's TwinInsight card:
-// critical=red, warning=amber, default=foreground/primary) instead of one
-// saturated hue per type — the prior 6-color rainbow was the reported
-// inconsistency with the app's otherwise monochrome + accent aesthetic.
+// Blend custom accents with the theme ink so even a bright user-selected
+// accent stays readable on the light surface. SVG strokes follow currentColor.
+const accentInk = 'text-[color:color-mix(in_srgb,var(--primary)_35%,var(--foreground))]'
+const warningInk = 'text-amber-800 dark:text-amber-300'
+const dangerInk = 'text-red-700 dark:text-red-300'
 const typeConfig: Record<
   NotificationType,
-  { iconState: IconState; color: string; colorHex: string; bg: string }
+  { iconState: IconState; color: string; bg: string }
 > = {
-  info:        { iconState: 'sync',       color: 'text-foreground/70', colorHex: 'rgba(255,255,255,0.7)', bg: 'bg-foreground/[0.06]' },
-  warning:     { iconState: 'recovery',   color: 'text-amber-400',     colorHex: '#fbbf24',               bg: 'bg-amber-500/12' },
-  success:     { iconState: 'execution',  color: 'text-primary',       colorHex: 'rgb(var(--primary-rgb))', bg: 'bg-primary/12' },
-  suggestion:  { iconState: 'prediction', color: 'text-primary',       colorHex: 'rgb(var(--primary-rgb))', bg: 'bg-primary/12' },
-  reminder:    { iconState: 'calendar',   color: 'text-amber-400',     colorHex: '#fbbf24',               bg: 'bg-amber-500/12' },
-  achievement: { iconState: 'thinking',   color: 'text-primary',       colorHex: 'rgb(var(--primary-rgb))', bg: 'bg-primary/12' },
+  info:        { iconState: 'sync',       color: 'text-foreground/80', bg: 'bg-foreground/[0.06]' },
+  warning:     { iconState: 'recovery',   color: warningInk, bg: 'bg-amber-500/12' },
+  success:     { iconState: 'execution',  color: accentInk, bg: 'bg-primary/10' },
+  suggestion:  { iconState: 'prediction', color: accentInk, bg: 'bg-primary/10' },
+  reminder:    { iconState: 'calendar',   color: warningInk, bg: 'bg-amber-500/12' },
+  achievement: { iconState: 'thinking',   color: accentInk, bg: 'bg-primary/10' },
 }
 
 // ── Time helper ────────────────────────────────────────────────────────────────
@@ -70,7 +73,7 @@ function timeAgo(date: string) {
 }
 
 // ── Smart notifications ────────────────────────────────────────────────────────
-async function generateSmartNotifications(): Promise<AppNotification[]> {
+async function generateSmartNotifications(signal: AbortSignal): Promise<AppNotification[]> {
   const notifications: AppNotification[] = []
   const now = new Date()
   const hour = now.getHours()
@@ -80,22 +83,22 @@ async function generateSmartNotifications(): Promise<AppNotification[]> {
   // suppressed that entire category forever, even with completely different
   // overdue tasks next week. Stamping the day onto the id makes dismissal
   // scoped to "today's version of this notification", not the category.
-  const day = now.toISOString().slice(0, 10)
+  const day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
 
-  try {
-    const tasksRes = await fetch('/api/tasks')
-    if (tasksRes.ok) {
-      const tasks = await tasksRes.json()
+  const tasksRes = await fetch('/api/tasks', { signal })
+  if (!tasksRes.ok) throw new Error('tasks_unavailable')
+  const tasks = await tasksRes.json()
+  if (!Array.isArray(tasks)) throw new Error('tasks_unavailable')
 
       const overdue = tasks.filter((t: any) =>
-        t.status !== 'done' && t.dueDate && new Date(t.dueDate) < now
+        t.status !== 'done' && isTaskOverdue(t.dueDate, now.getTime())
       )
       if (overdue.length > 0) {
         notifications.push({
           id: `overdue-tasks-${day}`, type: 'warning', read: false,
           title: `${overdue.length} tarea${overdue.length > 1 ? 's' : ''} vencida${overdue.length > 1 ? 's' : ''}`,
           body: overdue.slice(0, 3).map((t: any) => t.title).join(', '),
-          timestamp: now.toISOString(), source: 'tasks', actionUrl: '/tasks',
+          timestamp: now.toISOString(), source: 'tasks', actionUrl: '/checklist',
         })
       }
 
@@ -107,7 +110,7 @@ async function generateSmartNotifications(): Promise<AppNotification[]> {
           id: `high-priority-${day}`, type: 'reminder', read: false,
           title: `${highPriority.length} tarea${highPriority.length > 1 ? 's' : ''} de prioridad alta`,
           body: highPriority.slice(0, 2).map((t: any) => t.title).join(', '),
-          timestamp: now.toISOString(), source: 'tasks', actionUrl: '/tasks',
+          timestamp: now.toISOString(), source: 'tasks', actionUrl: '/checklist',
         })
       }
 
@@ -133,8 +136,6 @@ async function generateSmartNotifications(): Promise<AppNotification[]> {
           timestamp: now.toISOString(), source: 'tasks',
         })
       }
-    }
-  } catch { /* silent */ }
 
   if (hour >= 6 && hour < 9) {
     notifications.push({
@@ -159,12 +160,14 @@ async function generateSmartNotifications(): Promise<AppNotification[]> {
 function NotificationRow({
   notification,
   index,
+  animated,
   onRead,
   onDelete,
 }: {
   notification: AppNotification
   index: number
-  onRead: (id: string) => void
+  animated: boolean
+  onRead: (notification: AppNotification) => void
   onDelete: (id: string) => void
 }) {
   const config = typeConfig[notification.type]
@@ -178,10 +181,10 @@ function NotificationRow({
   return (
     <motion.div
       key={notification.id}
-      layout
-      initial={{ opacity: 0, y: -12, scale: 0.97 }}
+      layout={animated}
+      initial={animated ? { opacity: 0, y: -12, scale: 0.97 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, x: -40, scale: 0.95, transition: { duration: 0.22 } }}
+      exit={animated ? { opacity: 0, x: -40, scale: 0.95, transition: { duration: 0.22 } } : undefined}
       transition={{
         type: 'spring',
         stiffness: 380,
@@ -202,32 +205,27 @@ function NotificationRow({
         }}
         className={`group relative flex items-stretch gap-2.5 overflow-hidden rounded-[18px] border px-3.5 py-3 transition-colors ${
           notification.read
-            ? 'border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.055]'
-            : 'border-white/[0.11] bg-white/[0.055] hover:bg-white/[0.075]'
+            ? 'border-foreground/[0.08] bg-foreground/[0.02] hover:bg-foreground/[0.06]'
+            : 'border-foreground/[0.12] bg-primary/[0.055] hover:bg-primary/[0.09]'
         }`}
       >
         <button
           type="button"
           aria-label={`${notification.title}. ${notification.read ? 'Leída' : 'No leída'}`}
           className="flex min-w-0 flex-1 items-start gap-3 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
-          onClick={() => {
-            onRead(notification.id)
-            if (notification.actionUrl) {
-              window.location.href = notification.actionUrl
-            }
-          }}
+          onClick={() => onRead(notification)}
         >
           <motion.div
-            className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[14px] ${config.bg}`}
+            className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[14px] ${config.color} ${config.bg}`}
             whileHover={{ scale: 1.1 }}
           >
-            <AnimatedSVGIcon state={config.iconState} size={16} color={config.colorHex} />
+            <AnimatedSVGIcon state={config.iconState} size={18} aria-hidden />
           </motion.div>
 
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-2">
-              <p className={`text-[13px] font-semibold leading-snug ${
-                notification.read ? 'text-foreground/70' : 'text-foreground/95'
+              <p className={`text-sm font-semibold leading-snug ${
+                notification.read ? 'text-foreground/80' : 'text-foreground'
               }`}>
                 {notification.title}
               </p>
@@ -238,15 +236,15 @@ function NotificationRow({
                 />
               )}
             </div>
-            <p className="mt-1 text-xs leading-relaxed text-foreground/65 line-clamp-2">
+            <p className="mt-1 text-[0.8125rem] leading-relaxed text-foreground/80 [overflow-wrap:anywhere] line-clamp-2">
               {notification.body}
             </p>
             <div className="flex items-center gap-2 mt-1.5">
-              <span className="text-[10px] font-medium text-foreground/60">
+              <span className="text-[0.6875rem] font-medium text-foreground/70">
                 {timeAgo(notification.timestamp)}
               </span>
               {notification.source && (
-                <span className="text-[10px] text-foreground/60">
+                <span className="text-[0.6875rem] text-foreground/70">
                   · {notification.source === 'tasks' ? 'Tareas' : notification.source === 'system' ? 'Sistema' : notification.source}
                 </span>
               )}
@@ -258,7 +256,7 @@ function NotificationRow({
             type="button"
             onClick={() => onDelete(notification.id)}
             aria-label={`Eliminar notificación: ${notification.title}`}
-            className="mt-0.5 flex size-8 shrink-0 items-center justify-center self-start rounded-full text-foreground/60 transition-colors hover:bg-red-500/15 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300/70 md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
+            className="mt-0.5 flex size-8 shrink-0 items-center justify-center self-start rounded-full text-foreground/70 transition-colors hover:bg-red-500/10 hover:text-red-700 dark:hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100"
             whileHover={{ scale: appleLiquidMotion.hoverScale }}
             whileTap={{ scale: appleLiquidMotion.pressScale }}
             transition={appleLiquidMotion.pressTransition}
@@ -270,7 +268,7 @@ function NotificationRow({
 
       {/* Swipe-delete hint bar */}
       <motion.div
-        className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-red-400/80 pointer-events-none"
+        className={`absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 pointer-events-none ${dangerInk}`}
         style={{ opacity: useTransform(x, [-160, -60, 0], [1, 0.4, 0]) }}
       >
         <Trash2 className="w-3.5 h-3.5" />
@@ -284,12 +282,15 @@ function NotificationRow({
 // ── Main Component ─────────────────────────────────────────────────────────────
 export function NotificationCenter() {
   const { data: session, status } = useSession()
+  const router = useRouter()
   const notificationStorageKey = session?.user?.id
     ? `user:${session.user.id}`
     : null
   const [isOpen, setIsOpen] = useState(false)
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const requestRef = useRef<AbortController | null>(null)
   const [prevUnread, setPrevUnread] = useState(0)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const bellControls = useAnimation()
@@ -326,13 +327,12 @@ export function NotificationCenter() {
     })
   }, [bellControls, motionMode])
 
-  const sileoColor =
-    sileoToast?.type === 'success' ? '#34d399'
-    : sileoToast?.type === 'warning' ? '#f59e0b'
-    : sileoToast?.type === 'error' ? '#ef4444'
-    : sileoToast?.type === 'action' ? '#a855f7'
-    : sileoToast?.type === 'loading' ? 'rgba(255, 255, 255, 0.6)'
-    : 'rgba(255, 255, 255, 0.85)'
+  const sileoInk =
+    sileoToast?.type === 'success' ? 'text-emerald-800 dark:text-emerald-300'
+    : sileoToast?.type === 'warning' ? warningInk
+    : sileoToast?.type === 'error' ? dangerInk
+    : sileoToast?.type === 'action' ? accentInk
+    : 'text-foreground'
 
   const sileoIconState: IconState =
     sileoToast?.type === 'success' ? 'recovery'
@@ -354,35 +354,42 @@ export function NotificationCenter() {
     setSileoToast(null)
     setIsOpen(false)
     setPrevUnread(0)
+    setLoading(false)
+    setLoadFailed(false)
     cachedNotificationsRef.current = []
     lastFetchTimeRef.current = 0
+    return () => requestRef.current?.abort()
   }, [notificationStorageKey])
 
   const loadNotifications = useCallback(async (force = false) => {
     if (!notificationStorageKey) return
+    requestRef.current?.abort()
+    const controller = new AbortController()
+    requestRef.current = controller
     setLoading(true)
     try {
+      let generated: AppNotification[] = []
+      const now = Date.now()
+      if (!force && now - lastFetchTimeRef.current < 30000 && cachedNotificationsRef.current.length > 0) {
+        generated = cachedNotificationsRef.current
+      } else {
+        generated = await generateSmartNotifications(controller.signal)
+        if (controller.signal.aborted) return
+        cachedNotificationsRef.current = generated
+        lastFetchTimeRef.current = now
+      }
+
       const readIds: string[] = JSON.parse(localStorage.getItem(
         `novo-read-notifications:${notificationStorageKey}`
       ) || '[]')
       const deletedIds: string[] = JSON.parse(localStorage.getItem(
         `novo-deleted-notifications:${notificationStorageKey}`
       ) || '[]')
-      
-      let generated: AppNotification[] = []
-      const now = Date.now()
-      if (!force && now - lastFetchTimeRef.current < 30000 && cachedNotificationsRef.current.length > 0) {
-        generated = cachedNotificationsRef.current
-      } else {
-        generated = await generateSmartNotifications()
-        cachedNotificationsRef.current = generated
-        lastFetchTimeRef.current = now
-      }
-
-      const filtered  = generated
+      const filtered = generated
         .filter(n => !deletedIds.includes(n.id))
         .map(n => ({ ...n, read: readIds.includes(n.id) }))
       
+      setLoadFailed(false)
       setNotifications(prev => {
         if (prev.length > 0) {
           filtered.forEach(n => {
@@ -407,10 +414,14 @@ export function NotificationCenter() {
         }
         return filtered
       })
-    } catch (e) {
-      console.error('Failed to load notifications:', e)
+    } catch {
+      if (!controller.signal.aborted) {
+        lastFetchTimeRef.current = 0
+        setLoadFailed(true)
+      }
+    } finally {
+      if (!controller.signal.aborted) setLoading(false)
     }
-    setLoading(false)
   }, [notificationStorageKey])
 
   useEffect(() => {
@@ -472,6 +483,14 @@ export function NotificationCenter() {
     if (!ids.includes(id)) localStorage.setItem(key, JSON.stringify([...ids, id]))
   }
 
+  const openNotification = (notice: AppNotification) => {
+    markAsRead(notice.id)
+    if (notice.actionUrl) {
+      setIsOpen(false)
+      router.push(notice.actionUrl)
+    }
+  }
+
   const markAllRead = () => {
     const ids = notifications.map(n => n.id)
     setNotifications(prev => prev.map(n => ({ ...n, read: true })))
@@ -528,7 +547,7 @@ export function NotificationCenter() {
           refractive
           refractivePriority={sileoToast ? "critical" : "interactive"}
           refractiveActive={Boolean(sileoToast || isOpen)}
-          backgroundColor="rgba(10, 10, 15, 0.35)"
+          backgroundColor="color-mix(in srgb, var(--popover) 84%, transparent)"
           elevation="low"
           aria-hidden
           className="pointer-events-none"
@@ -540,7 +559,7 @@ export function NotificationCenter() {
           <AnimatedSVGIcon
             state={sileoToast ? sileoIconState : 'notification'}
             size={18}
-            color={sileoColor}
+            className={sileoInk}
           />
         </motion.div>
 
@@ -549,11 +568,11 @@ export function NotificationCenter() {
           {unreadCount > 0 && !sileoToast && (
             <motion.span
               key="badge"
-              initial={{ scale: 0.9, opacity: 0 }}
+              initial={motionMode === 'full' ? { scale: 0.9, opacity: 0 } : false}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 500, damping: 22 }}
-              className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-black/40 z-20"
+              className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-popover z-20"
             >
               {unreadCount > 9 ? '9+' : unreadCount}
             </motion.span>
@@ -565,7 +584,7 @@ export function NotificationCenter() {
         {sileoToast && (
           <div className="flex items-start gap-3 p-4">
             <div className="mt-1 shrink-0 rounded-full bg-foreground/5 p-2">
-              <AnimatedSVGIcon state={sileoIconState} size={20} color={sileoColor} />
+              <AnimatedSVGIcon state={sileoIconState} size={20} className={sileoInk} />
             </div>
             <div className="min-w-0 flex-1 py-1">
               <p className="text-sm font-semibold leading-snug">{sileoToast.title}</p>
@@ -581,37 +600,36 @@ export function NotificationCenter() {
         )}
       </LiquidNotification>
 
-          <DialogContent
-            motionPreset="anchored"
-            motionId="notifications"
-            mobilePresentation="sheet"
+      <DialogContent
+        motionPreset="anchored"
+        motionId="notifications"
+        mobilePresentation="sheet"
         anchorRef={buttonRef}
         showCloseButton={false}
         aria-label="Notificaciones"
-        className="!z-[201] !w-[calc(100vw-1.5rem)] !max-w-[420px] !max-h-[min(70dvh,620px)] !overflow-hidden !rounded-[28px] !border-0 !p-0 !shadow-[0_-8px_40px_rgba(0,0,0,0.25),0_30px_80px_rgba(0,0,0,0.55)] !mb-[4.5rem] sm:!mt-[164px] sm:!mb-0"
+        className="novo-notification-panel flex flex-col !gap-0 !w-[calc(100vw-1.5rem)] !max-w-[420px] !max-h-[min(74dvh,620px,calc(100dvh-6rem))] !overflow-hidden !rounded-[28px] !border border-foreground/10 !p-0 bg-popover/95 text-popover-foreground backdrop-blur-2xl !mb-[max(1rem,env(safe-area-inset-bottom))] sm:!mt-12 sm:!mb-0 [&>[data-modal-drag-handle]]:!m-0 [&>[data-modal-drag-handle]]:!pb-0"
       >
         <DialogTitle className="sr-only">Notificaciones</DialogTitle>
-              {/* Single dark glass shell keeps the panel distinct from bright dashboard surfaces. */}
-              <div className="relative flex w-full flex-1 flex-col overflow-hidden rounded-[28px] border border-white/[0.12] bg-[rgba(10,10,18,0.86)] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-2xl max-h-[min(70dvh,620px)] sm:max-h-[min(620px,calc(100vh-5rem))]">
+              <div className="relative flex min-h-0 w-full flex-col">
                 {/* Subtle top shimmer line */}
                 <div className="pointer-events-none absolute inset-x-8 top-0 h-px rounded-full"
                   style={{ background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.34), rgba(var(--primary-rgb),0.35), transparent)' }}
                 />
                 {/* Header */}
-                <div className="flex min-h-[68px] shrink-0 items-center justify-between border-b border-white/[0.09] px-3 sm:px-5">
+                <div className="flex min-h-[64px] shrink-0 flex-wrap items-center justify-between border-b border-foreground/10 px-3 sm:px-5">
                   <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/[0.09] sm:size-9">
-                      <AnimatedSVGIcon state="prediction" size={17} color="#b9a5ff" />
+                    <div className={`hidden size-8 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary/[0.09] min-[390px]:flex sm:size-9 ${accentInk}`}>
+                      <AnimatedSVGIcon state="notification" size={17} aria-hidden />
                     </div>
                     <h3 className="text-sm font-semibold tracking-[-0.015em] text-foreground/95 sm:text-[15px]">Notificaciones</h3>
                     <AnimatePresence>
                       {unreadCount > 0 && (
                         <motion.span
                           key="unread-pill"
-                          initial={{ opacity: 0, scale: 0.7 }}
+                          initial={motionMode === 'full' ? { opacity: 0, scale: 0.7 } : false}
                           animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.7 }}
-                          className="hidden rounded-full border border-primary/25 bg-primary/[0.12] px-2.5 py-1 text-[10px] font-semibold text-primary sm:inline-flex"
+                          exit={motionMode === 'full' ? { opacity: 0, scale: 0.7 } : undefined}
+                          className={`hidden rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[0.6875rem] font-semibold sm:inline-flex ${accentInk}`}
                         >
                           {unreadCount} {unreadCount === 1 ? 'nueva' : 'nuevas'}
                         </motion.span>
@@ -624,9 +642,9 @@ export function NotificationCenter() {
                       {notifications.length > 0 && (
                         <motion.div
                           key="header-actions"
-                          initial={{ opacity: 0, x: 8 }}
+                          initial={motionMode === 'full' ? { opacity: 0, x: 8 } : false}
                           animate={{ opacity: 1, x: 0 }}
-                          exit={{ opacity: 0, x: 8 }}
+                          exit={motionMode === 'full' ? { opacity: 0, x: 8 } : undefined}
                           className="flex items-center gap-1"
                         >
                           <motion.button
@@ -634,7 +652,7 @@ export function NotificationCenter() {
                             onClick={markAllRead}
                             disabled={unreadCount === 0}
                             aria-label="Marcar todas como leídas"
-                            className="flex size-9 items-center justify-center rounded-full text-foreground/65 transition-colors hover:bg-white/[0.09] hover:text-foreground disabled:cursor-default disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                            className="flex size-9 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.08] hover:text-foreground disabled:cursor-default disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
                             whileHover={{ scale: appleLiquidMotion.hoverScale }}
                             whileTap={{ scale: appleLiquidMotion.pressScale }}
                             transition={appleLiquidMotion.pressTransition}
@@ -646,7 +664,7 @@ export function NotificationCenter() {
                             type="button"
                             onClick={clearAll}
                             aria-label="Eliminar todas las notificaciones"
-                            className="flex size-9 items-center justify-center rounded-full text-foreground/65 transition-colors hover:bg-red-500/15 hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300/70"
+                            className="flex size-9 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-red-500/10 hover:text-red-700 dark:hover:text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
                             whileHover={{ scale: appleLiquidMotion.hoverScale }}
                             whileTap={{ scale: appleLiquidMotion.pressScale }}
                             transition={appleLiquidMotion.pressTransition}
@@ -660,8 +678,9 @@ export function NotificationCenter() {
                     <motion.button
                       type="button"
                       onClick={() => setIsOpen(false)}
+                      data-slot="dialog-close"
                       aria-label="Cerrar notificaciones"
-                      className="flex size-9 items-center justify-center rounded-full text-foreground/65 transition-colors hover:bg-white/[0.09] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                      className="flex size-9 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
                       whileHover={{ scale: appleLiquidMotion.hoverScale, rotate: 90 }}
                       whileTap={{ scale: appleLiquidMotion.pressScale }}
                       transition={appleLiquidMotion.pressTransition}
@@ -672,46 +691,51 @@ export function NotificationCenter() {
                 </div>
 
                 {/* Body */}
-                <div className="flex flex-1 flex-col gap-2.5 overflow-y-auto p-3.5 custom-scrollbar sm:p-4" data-lenis-prevent>
+                <div className="flex min-h-0 flex-col gap-2.5 overflow-y-auto overscroll-contain p-3.5 custom-scrollbar sm:p-4" data-lenis-prevent>
+                  {loadFailed && (
+                    <p role="alert" className="rounded-xl bg-foreground/5 px-3 py-2 text-sm text-foreground">
+                      No se pudieron actualizar las tareas. Pulsa Actualizar para volver a intentarlo.
+                    </p>
+                  )}
                   <AnimatePresence mode="wait">
                     {loading && notifications.length === 0 ? (
                       <motion.div
                         key="loading"
-                        initial={{ opacity: 0 }}
+                        initial={motionMode === 'full' ? { opacity: 0 } : false}
                         animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
+                        exit={motionMode === 'full' ? { opacity: 0 } : undefined}
                         className="flex flex-col items-center justify-center gap-3 py-14"
                       >
                         <motion.div
                           className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full"
-                          animate={{ rotate: 360 }}
+                          animate={motionMode === 'full' ? { rotate: 360 } : undefined}
                           transition={{ duration: 0.8, repeat: Infinity, ease: 'linear' }}
                         />
-                        <span className="text-xs text-foreground/65">Cargando avisos…</span>
+                        <span className="text-xs text-foreground/80">Cargando avisos…</span>
                       </motion.div>
-                    ) : notifications.length === 0 ? (
+                    ) : notifications.length === 0 ? loadFailed ? null : (
                       <motion.div
                         key="empty"
-                        initial={{ opacity: 0, scale: 0.94 }}
+                        initial={motionMode === 'full' ? { opacity: 0, scale: 0.94 } : false}
                         animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0 }}
+                        exit={motionMode === 'full' ? { opacity: 0 } : undefined}
                         transition={{ type: 'spring', stiffness: 320, damping: 28 }}
                         className="flex flex-col items-center justify-center gap-3 py-14"
                       >
                         <motion.div
-                          className="flex size-12 items-center justify-center rounded-2xl border border-white/[0.08] bg-white/[0.045]"
+                          className="flex size-12 items-center justify-center rounded-2xl border border-foreground/10 bg-foreground/5 text-foreground/80"
                         >
-                          <AnimatedSVGIcon state="sync" size={21} color="rgba(255,255,255,0.62)" />
+                          <AnimatedSVGIcon state="sync" size={21} aria-hidden />
                         </motion.div>
                         <div className="text-center">
                           <p className="text-sm font-medium text-foreground/85">Todo en orden</p>
-                          <p className="mt-1 text-xs text-foreground/60">Sin notificaciones pendientes</p>
+                          <p className="mt-1 text-xs text-foreground/75">Sin notificaciones pendientes</p>
                         </div>
                       </motion.div>
                     ) : (
                       <motion.div
                         key="list"
-                        className="flex flex-col gap-2.5"
+                        className="flex shrink-0 flex-col gap-2.5"
                       >
                         <AnimatePresence initial={false}>
                           {notifications.map((n, i) => (
@@ -719,7 +743,8 @@ export function NotificationCenter() {
                               key={n.id}
                               notification={n}
                               index={i}
-                              onRead={markAsRead}
+                              animated={motionMode === 'full'}
+                              onRead={openNotification}
                               onDelete={deleteNotification}
                             />
                           ))}
@@ -734,9 +759,9 @@ export function NotificationCenter() {
                   key="footer"
                   initial={false}
                   animate={{ opacity: 1, y: 0 }}
-                  className="flex min-h-[60px] shrink-0 items-center justify-between gap-3 border-t border-white/[0.09] px-4 sm:px-5"
+                  className="flex min-h-[60px] shrink-0 items-center justify-between gap-3 border-t border-foreground/10 px-4 sm:px-5"
                 >
-                  <p className="text-[11px] text-foreground/60">
+                  <p className="text-[0.6875rem] text-foreground/75">
                     Se actualiza cada 5 min
                   </p>
                   <motion.button
@@ -744,14 +769,14 @@ export function NotificationCenter() {
                     type="button"
                     disabled={loading}
                     aria-label="Actualizar notificaciones"
-                    className="flex min-h-9 items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.035] px-3 text-xs font-medium text-foreground/80 transition-colors hover:border-white/[0.16] hover:bg-white/[0.08] hover:text-foreground disabled:cursor-wait disabled:opacity-55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70"
+                    className="flex min-h-9 items-center gap-2 rounded-full border border-foreground/[0.12] bg-foreground/[0.04] px-3 text-xs font-medium text-foreground/90 transition-colors hover:border-foreground/20 hover:bg-foreground/[0.08] hover:text-foreground disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
                     whileHover={{ scale: appleLiquidMotion.hoverScale }}
                     whileTap={{ scale: appleLiquidMotion.pressScale }}
                     transition={appleLiquidMotion.pressTransition}
                   >
                     <motion.span
-                      animate={loading ? { rotate: 360 } : { rotate: 0 }}
-                      transition={loading ? { duration: 0.8, repeat: Infinity, ease: 'linear' } : {}}
+                      animate={loading && motionMode === 'full' ? { rotate: 360 } : { rotate: 0 }}
+                      transition={loading && motionMode === 'full' ? { duration: 0.8, repeat: Infinity, ease: 'linear' } : {}}
                       className="inline-flex"
                     >
                       <RefreshCw className="size-3.5" />

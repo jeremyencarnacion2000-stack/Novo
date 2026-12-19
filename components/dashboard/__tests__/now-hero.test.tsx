@@ -3,6 +3,20 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
 import { NowHero } from '../now-hero'
 import { RecentActivity } from '@/components/recent-activity'
+import { nowPalette, selectNowTask } from '../now-context'
+
+jest.mock('@/hooks/use-novo-motion-policy', () => ({ useNovoMotionPolicy: () => 'off' }))
+
+it('changes the accent by daypart and distinguishes a deadline from a scheduled block', () => {
+  expect(nowPalette(8, 'current').accent).not.toBe(nowPalette(20, 'current').accent)
+  expect(nowPalette(20, 'overdue').primary).not.toBe(nowPalette(20, 'current').primary)
+  const now = +new Date(2026, 11, 18, 18)
+  expect(selectNowTask([
+    { id: 'today', title: 'Entregar hoy', priority: 'low', dueDate: '2026-12-18' },
+    { id: 'yesterday', title: 'Bloque anterior', priority: 'high', scheduledStart: '2026-12-17T10:00:00Z', scheduledEnd: '2026-12-17T11:00:00Z' },
+  ], [{ id: 'mirror', text: 'Copia obsoleta', priority: 'high', completed: false, taskId: 'done' }], now))
+    .toMatchObject({ task: { id: 'today' }, label: 'Vence hoy', overdue: false })
+})
 
 // SWR's cache is a module-level global by default - without a fresh
 // provider per test, dedupingInterval (5s, see hooks/use-swr.ts) means a
@@ -150,67 +164,47 @@ describe('NowHero calendar override', () => {
     expect(screen.queryByText('Tarea de baja prioridad')).not.toBeInTheDocument()
   });
 
-  it('offers a "Reorganizar mi día" action when a calendar disruption signal has a real reorganizedDay from the engine', async () => {
-    (global.fetch as jest.Mock).mockImplementation((url: string) => {
-      if (url.includes('/api/tasks')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
-      }
-      if (url.includes('/api/cognitive/active-signal')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({
-            signal: { id: '1', changeType: 'calendar_peak_conflict', description: 'Una reunión cae dentro de tu ventana pico.', createdAt: new Date().toISOString(), platform: 'calendar' },
-          }),
-        });
-      }
-      if (url.includes('/api/ai/cognitive-engine')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({
-            success: true,
-            report: { reorganizedDay: [{ id: 't1', title: 'Tarea', priority: 'high', scheduledHour: 10, scheduledTime: '10:00', reason: 'x' }] },
-          }),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
-    });
-
+  it('opens the planning review from a calendar disruption', async () => {
+    (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () => url === '/api/cognitive/active-signal' ? {
+        signal: { id: 'calendar', changeType: 'calendar_peak_conflict', createdAt: new Date().toISOString(), platform: 'calendar' },
+      } : [],
+    }))
     renderNowHero()
+    expect(await screen.findByRole('link', { name: 'Revisar mi plan' })).toHaveAttribute('href', '/planning')
+    expect(screen.getByRole('link', { name: 'Ver calendario' })).toHaveAttribute('href', '/calendar')
+    expect((global.fetch as jest.Mock).mock.calls.map(([url]) => url)).not.toContain('/api/ai/cognitive-engine')
+  })
 
-    await waitFor(() => {
-      expect(screen.getByText('Reorganizar mi día')).toBeInTheDocument()
-    })
-  });
+  it('keeps an active scheduled block ahead of stale tasks and links to that exact task', async () => {
+    (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () => url === '/api/tasks' ? [
+        { id: 'old', title: 'Vencida', priority: 'high', dueDate: '2020-01-01' },
+        { id: 'active', title: 'Bloque actual', priority: 'medium', status: 'in-progress',
+          scheduledStart: new Date(Date.now() - 60_000).toISOString(), scheduledEnd: new Date(Date.now() + 600_000).toISOString() },
+      ] : [],
+    }))
+    const { container } = renderNowHero()
+    expect(await screen.findByText('Bloque actual')).toBeVisible()
+    expect(screen.getByText('En tu horario')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Ver tarea' })).toHaveAttribute('href', '/checklist?taskId=active')
+    expect(container.querySelector('[data-now-tone="current"]')).not.toBeNull()
+  })
 
-  it('does not offer to reorganize when the engine has no reorganizedDay for the signal', async () => {
-    (global.fetch as jest.Mock).mockImplementation((url: string) => {
-      if (url.includes('/api/tasks')) {
-        return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
-      }
-      if (url.includes('/api/cognitive/active-signal')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({
-            signal: { id: '1', changeType: 'calendar_peak_conflict', description: 'Una reunión cae dentro de tu ventana pico.', createdAt: new Date().toISOString(), platform: 'calendar' },
-          }),
-        });
-      }
-      if (url.includes('/api/ai/cognitive-engine')) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ success: true, report: { reorganizedDay: [] } }),
-        });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve([]) });
-    });
-
-    renderNowHero()
-
-    await waitFor(() => {
-      expect(screen.getByText('Una reunión cae dentro de tu ventana de mayor enfoque. Considera mover el trabajo profundo.')).toBeInTheDocument()
-    })
-    expect(screen.queryByText('Reorganizar mi día')).not.toBeInTheDocument()
-  });
+  it('shows the real pause state and suppresses earlier suggestions', async () => {
+    (global.fetch as jest.Mock).mockImplementation(async (url: string) => ({
+      ok: true,
+      json: async () => url === '/api/cognitive/ambient' ? {
+        state: { status: 'paused', initiative: 'PROACTIVE_SUGGESTION', recommendation: { title: 'Sugerencia anterior', nextStep: 'Retomar' } },
+      } : [],
+    }))
+    const { container } = renderNowHero()
+    expect(await screen.findByText('Twin en pausa')).toBeVisible()
+    expect(screen.queryByText('Sugerencia anterior')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-now-tone="paused"]')).not.toBeNull()
+  })
 
   it('never renders a raw signal payload or emojis in the Ahora headline', async () => {
     (global.fetch as jest.Mock).mockImplementation((url: string) => {

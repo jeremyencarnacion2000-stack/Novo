@@ -2646,147 +2646,195 @@ html:not(.dark) .cognitive-chart {
   transform: translateZ(0);
 }
 
-/* Ahora / Liquid Intelligence ------------------------------------------------
-   The Now card is a solid focal plane. Three independent colour fields drift
-   inside that plane so the Twin feels alive without letting the wallpaper leak
-   through the surface or animating blur/filter geometry. */
+/* Ahora uses an opaque base in both themes so animated colors cannot
+   compete with the recommendation, even over a bright wallpaper. */
+@property --now-primary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #009e80;
+}
+@property --now-secondary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #51e5af;
+}
+@property --now-tertiary {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #35b6e8;
+}
 .novo-now-panel {
-  isolation: isolate;
+  --now-base: #f5f8fb;
+  --now-ink: #152231;
+  --now-muted: #3c4c5c;
+  --now-contrast: #fff;
+  --now-border: #c6d0dc;
+  --now-light-opacity: .29;
+  --now-tint: 22%;
   position: relative;
+  isolation: isolate;
   overflow: hidden;
-  color: #f7fbff;
-  background: linear-gradient(145deg, #121a2c 0%, #10232e 52%, #0b1721 100%);
-  border-color: color-mix(in srgb, var(--primary) 28%, rgba(255,255,255,.18));
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.16),
-    inset 0 -1px 0 rgba(0,0,0,.18),
-    0 18px 44px rgba(4,10,18,.22);
+  min-height: 224px;
+  padding: clamp(18px, 3.2vw, 36px);
+  border: 1px solid color-mix(in srgb, var(--now-primary) 20%, var(--now-border));
+  border-radius: 28px;
+  background:
+    radial-gradient(ellipse at 103% 64%, color-mix(in srgb, var(--now-primary) var(--now-tint), transparent), transparent 62%),
+    radial-gradient(ellipse at 87% 112%, color-mix(in srgb, var(--now-tertiary) var(--now-tint), transparent), transparent 49%),
+    var(--now-base);
+  color: var(--now-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 12px 28px rgb(23 38 57 / 10%);
+  transition: --now-primary .7s ease, --now-secondary .7s ease, --now-tertiary .7s ease;
 }
-.novo-now-panel[data-now-phase='PEAK_FOCUS'] {
-  background: linear-gradient(145deg, #141a3b 0%, #123c59 54%, #0b1d32 100%);
-}
-.novo-now-panel[data-now-phase='LINEAR_EXECUTION'] {
-  background: linear-gradient(145deg, #102d2c 0%, #114039 52%, #0c2030 100%);
-}
-.novo-now-panel[data-now-phase='SYNAPTIC_FATIGUE'] {
-  background: linear-gradient(145deg, #3a211f 0%, #3d2434 52%, #181b31 100%);
-}
-.novo-now-panel[data-now-phase='REDUCED_CAPACITY_MODE'] {
-  background: linear-gradient(145deg, #20332f 0%, #19344b 52%, #242b31 100%);
-}
-.novo-now-panel::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  pointer-events: none;
-  border-radius: inherit;
-  background: linear-gradient(120deg, rgba(255,255,255,.11), transparent 34%, transparent 72%, rgba(255,255,255,.035));
-  opacity: .72;
-}
-.novo-now-panel:hover {
-  box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.19),
-    inset 0 -1px 0 rgba(0,0,0,.2),
-    0 20px 50px rgba(4,10,18,.26);
+.dark .novo-now-panel {
+  --now-base: #111824;
+  --now-ink: #f4f7fa;
+  --now-muted: #bec9d7;
+  --now-contrast: #101722;
+  --now-border: #3c4858;
+  --now-light-opacity: .34;
+  --now-tint: 13%;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 11%), 0 14px 34px rgb(2 6 16 / 25%);
 }
 .novo-now-procedural-fields {
-  inset: -34%;
-  z-index: 0;
-  opacity: 1;
-  overflow: hidden;
-  mix-blend-mode: screen;
+  inset: -28% -15% -38% 26%;
+  opacity: var(--now-light-opacity);
+  mask-image: linear-gradient(90deg, transparent, #000 40%);
 }
 .novo-now-procedural-fields .novo-thinking-pill__field {
-  width: 62%;
-  opacity: .72;
-  /* Soft color stops avoid filtering three viewport-sized animated layers. */
+  width: 79%;
   filter: none;
-  mix-blend-mode: screen;
+  opacity: .88;
+  background: radial-gradient(ellipse, var(--now-field-color) 8%, transparent 68%);
 }
-.novo-now-procedural-fields .novo-thinking-pill__field--one {
-  background: radial-gradient(ellipse,
-    color-mix(in srgb, var(--now-primary) 82%, #ffffff 18%) 0%,
-    color-mix(in srgb, var(--now-primary) 72%, transparent) 38%, transparent 72%);
-}
-.novo-now-procedural-fields .novo-thinking-pill__field--two {
-  background: radial-gradient(ellipse,
-    color-mix(in srgb, var(--now-secondary) 78%, #f0abff 22%) 0%,
-    color-mix(in srgb, var(--now-secondary) 68%, transparent) 38%, transparent 72%);
-}
-.novo-now-procedural-fields .novo-thinking-pill__field--three {
-  background: radial-gradient(ellipse,
-    color-mix(in srgb, var(--now-tertiary) 78%, #ffd6a5 22%) 0%,
-    color-mix(in srgb, var(--now-tertiary) 68%, transparent) 38%, transparent 72%);
-}
-.novo-now-panel[data-now-visible="false"] .novo-now-procedural-fields,
-.novo-now-panel[data-novo-motion="reduced"] .novo-now-procedural-fields,
-.novo-now-panel[data-novo-motion="off"] .novo-now-procedural-fields,
-html[data-novo-motion="reduced"] .novo-now-procedural-fields,
-html[data-novo-motion="off"] .novo-now-procedural-fields {
-  animation-play-state: paused;
-}
-.novo-now-gradient-field,
-.novo-now-contrast-scrim,
+.novo-now-procedural-fields .novo-thinking-pill__field--one { --now-field-color: var(--now-primary); }
+.novo-now-procedural-fields .novo-thinking-pill__field--two { --now-field-color: var(--now-secondary); }
+.novo-now-procedural-fields .novo-thinking-pill__field--three { --now-field-color: var(--now-tertiary); }
 .novo-now-noise {
   position: absolute;
+  inset: 0;
   pointer-events: none;
-}
-.novo-now-gradient-field {
-  inset: -26%;
-  z-index: 0;
-  opacity: .72;
-  filter: blur(30px) saturate(1.24);
-  mix-blend-mode: screen;
-  transform: translate3d(0,0,0) scale(1.08);
-  background:
-    radial-gradient(ellipse at 18% 26%, color-mix(in srgb, var(--now-a) 88%, transparent), transparent 54%),
-    radial-gradient(ellipse at 82% 72%, color-mix(in srgb, var(--now-b) 78%, transparent), transparent 60%),
-    linear-gradient(135deg, color-mix(in srgb, var(--now-a) 48%, transparent), transparent 62%);
-  will-change: transform, opacity;
-}
-.novo-now-gradient-field-a { animation: novo-now-field-a 14s ease-in-out infinite alternate; }
-.novo-now-gradient-field-b { animation: novo-now-field-b 17s ease-in-out infinite alternate; opacity: .54; }
-.novo-now-gradient-field-c { animation: novo-now-field-c 11s ease-in-out infinite alternate; opacity: .42; }
-.novo-now-contrast-scrim {
-  inset: 0;
-  z-index: 1;
-  background:
-    linear-gradient(112deg, rgba(4,9,18,.22), transparent 42%, rgba(4,9,18,.15)),
-    radial-gradient(ellipse at 50% 120%, rgba(0,0,0,.18), transparent 64%);
-}
-.novo-now-noise {
-  inset: 0;
-  z-index: 2;
-  opacity: .95;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.25' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.8'/%3E%3C/svg%3E");
+  opacity: .30;
+  background: var(--glass-noise) repeat;
   mix-blend-mode: soft-light;
-  /* Keep the fine grain clearly visible over the animated color field. */
 }
-@keyframes novo-now-field-a {
-  from { transform: translate3d(-3%, -2%, 0) scale(1.08) rotate(-1deg); opacity: .58; }
-  to { transform: translate3d(4%, 3%, 0) scale(1.18) rotate(2deg); opacity: .86; }
+.dark .novo-now-noise { opacity: .5; }
+.novo-now-content {
+  position: relative;
+  z-index: 1;
 }
-@keyframes novo-now-field-b {
-  from { transform: translate3d(4%, 3%, 0) scale(1.14) rotate(1deg); opacity: .38; }
-  to { transform: translate3d(-4%, -3%, 0) scale(1.05) rotate(-2deg); opacity: .68; }
+.novo-now-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-bottom: clamp(21px, 3vw, 33px);
 }
-@keyframes novo-now-field-c {
-  from { transform: translate3d(-2%, 4%, 0) scale(1.18); opacity: .28; }
-  to { transform: translate3d(4%, -3%, 0) scale(1.07); opacity: .54; }
+.novo-now-kicker, .novo-now-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .78rem;
+  font-weight: 660;
 }
-.novo-now-panel[data-now-visible="false"] .novo-now-gradient-field,
-.novo-now-panel[data-novo-motion="reduced"] .novo-now-gradient-field,
-.novo-now-panel[data-novo-motion="off"] .novo-now-gradient-field,
-html[data-novo-motion="reduced"] .novo-now-gradient-field,
-html[data-novo-motion="off"] .novo-now-gradient-field {
-  animation-play-state: paused;
-  transform: translate3d(0,0,0) scale(1.08);
+.novo-now-period, .novo-now-status {
+  color: var(--now-muted);
 }
-.novo-now-panel[data-novo-motion="reduced"]::before,
-.novo-now-panel[data-novo-motion="off"]::before {
-  opacity: .56;
+.novo-now-period {
+  border-inline-start: 1px solid var(--now-border);
+  padding-inline-start: .5rem;
+  font-weight: 500;
 }
+.novo-now-light {
+  width: .53rem;
+  height: .53rem;
+  border-radius: 50%;
+  background: var(--now-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--now-primary) 23%, transparent);
+}
+.novo-now-status {
+  padding: .25rem .65rem;
+  border-radius: 999px;
+  border: 1px solid var(--now-border);
+  background: color-mix(in srgb, var(--now-contrast) 58%, transparent);
+}
+.novo-now-decision {
+  max-width: 43rem;
+}
+.novo-now-reason {
+  font-size: .81rem;
+  color: var(--now-muted);
+  font-weight: 650;
+  margin-bottom: 5px;
+}
+.novo-now-title {
+  font-size: clamp(1.27rem, 2.8vw, 2.25rem);
+  font-weight: 640;
+  line-height: 1.14;
+  letter-spacing: -.035em;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.novo-now-detail {
+  margin-top: .6rem;
+  max-width: 60ch;
+  font-size: .9rem;
+  line-height: 1.55;
+  color: var(--now-muted);
+  overflow-wrap: anywhere;
+}
+.novo-now-link {
+  display: inline-flex;
+  gap: .45rem;
+  align-items: center;
+  width: fit-content;
+  min-height: 40px;
+  margin-top: .7rem;
+  padding: 0 .82rem;
+  border: 1px solid var(--now-border);
+  border-radius: 999px;
+  color: var(--now-ink);
+  background: var(--now-contrast);
+  font-size: .8rem;
+  font-weight: 650;
+}
+.novo-now-link:hover {
+  background: color-mix(in srgb, var(--now-primary) 12%, var(--now-contrast));
+}
+.novo-now-link-secondary { margin-inline-start: .45rem; }
+.novo-now-link:focus-visible {
+  outline: 2px solid var(--now-ink);
+  outline-offset: 3px;
+}
+.novo-now-panel[data-novo-motion='reduced'],
+.novo-now-panel[data-novo-motion='off'] { transition: none; }
+:root[data-accessibility-high-contrast='true'] .novo-now-panel {
+  --now-light-opacity: .08;
+  --now-tint: 7%;
+  --now-muted: var(--now-ink);
+}
+@media (prefers-contrast: more) {
+  .novo-now-panel {
+    --now-light-opacity: .08;
+    --now-tint: 7%;
+    --now-muted: var(--now-ink);
+  }
+}
+.novo-notification-panel[data-slot='dialog-content'] {
+  box-shadow: 0 18px 48px rgb(22 32 48 / 18%), 0 4px 12px rgb(22 32 48 / 8%);
+}
+.dark .novo-notification-panel[data-slot='dialog-content'] {
+  box-shadow: 0 18px 48px rgb(0 0 0 / 48%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .novo-now-panel { transition: none; }
+  .novo-now-procedural-fields .novo-thinking-pill__field { animation: none; }
+}
+
 /* The Hub keeps one optical surface. These two lightweight skins only tune
    the chrome tint while clip-path performs the physical morph; they never
    introduce a second refractive lens. */

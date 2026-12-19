@@ -8,6 +8,7 @@
 // the right behavior for a general activity feed.)
 
 import { prisma } from '@/lib/prisma';
+import { asRecord } from './ambient-twin-primitives';
 
 export interface ActiveSignal {
   id: string;
@@ -26,13 +27,23 @@ const PLATFORM_PREFIX_PRIORITY: { prefix: string; platform: ActiveSignal['platfo
   { prefix: 'device_', platform: 'device' },
 ];
 
-export async function getActiveSignal(userId: string): Promise<ActiveSignal | null> {
-  const todayStart = new Date();
+export async function getActiveSignal(userId: string, allowedSources?: readonly string[]): Promise<ActiveSignal | null> {
+  const [settings, excluded, revoked] = await Promise.all([
+    prisma.userSettings.findUnique({ where: { userId }, select: { settings: true } }),
+    prisma.novoSignalSourcePreference.findMany({ where: { userId, excludedAt: { not: null } }, select: { source: true } }),
+    prisma.integrationPermission.findMany({ where: { userId, revokedAt: { not: null } }, select: { provider: true } }),
+  ]);
+  const prefs = asRecord(settings?.settings);
+  if (prefs.ambientTwinPaused === true || prefs.cognitiveLearningPaused === true || prefs.proactiveSuggestionsPaused === true) return null;
+  const blockedSources = new Set([...excluded.map(source => source.source), ...revoked.map(permission => permission.provider)]);
+  const now = new Date();
+  const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
 
   for (const { prefix, platform } of PLATFORM_PREFIX_PRIORITY) {
+    if (blockedSources.has(platform) || (allowedSources && !allowedSources.includes(platform))) continue;
     const signal = await prisma.twinEvolutionLog.findFirst({
-      where: { userId, changeType: { startsWith: prefix }, createdAt: { gte: todayStart } },
+      where: { userId, changeType: { startsWith: prefix }, createdAt: { gte: todayStart, lte: now } },
       orderBy: { createdAt: 'desc' },
     });
     if (signal) {
