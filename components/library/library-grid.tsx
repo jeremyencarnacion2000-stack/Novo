@@ -4,22 +4,23 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import { BookOpen, Star, Clock, CheckCircle, BookMarked, Smartphone, Headphones } from 'lucide-react'
-import { motion } from 'framer-motion'
-import { springConfig } from '@/lib/design-tokens'
 import { normalizeBookStatus } from '@/lib/books/status'
+import { bookProgress } from '@/lib/books/progress'
+import { BookCover } from './book-cover'
 
 interface LibraryGridProps {
     books: any[]
     isLoading: boolean
+    isFiltered?: boolean
     onBookClick: (book: any) => void
 }
 
-export function LibraryGrid({ books, isLoading, onBookClick }: LibraryGridProps) {
+export function LibraryGrid({ books, isLoading, isFiltered, onBookClick }: LibraryGridProps) {
     if (isLoading) {
         return (
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
+            <div aria-busy="true" aria-label="Loading books" className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-6">
                 {Array.from({ length: 8 }).map((_, i) => (
-                    <div key={i} className="animate-pulse">
+                    <div key={i} className="motion-safe:animate-pulse">
                         <div className="aspect-[2/3] bg-muted/50 rounded-xl mb-3" />
                         <div className="h-4 bg-muted/50 rounded w-3/4 mb-2" />
                         <div className="h-3 bg-muted/50 rounded w-1/2" />
@@ -33,8 +34,8 @@ export function LibraryGrid({ books, isLoading, onBookClick }: LibraryGridProps)
         return (
             <div className="text-center py-12 text-muted-foreground">
                 <BookOpen className="h-12 w-12 mx-auto mb-4 opacity-50" />
-                <p className="font-medium">Your library is empty</p>
-                <p className="text-sm mt-1">Search for books to add them!</p>
+                <p className="font-medium">{isFiltered ? 'No books match this filter' : 'Your library is empty'}</p>
+                <p className="text-sm mt-1">{isFiltered ? 'Try another title, author, or genre.' : 'Search for books to add them.'}</p>
             </div>
         )
     }
@@ -66,36 +67,20 @@ export function LibraryGrid({ books, isLoading, onBookClick }: LibraryGridProps)
 
     return (
         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 md:gap-6">
-            {books.map((book, i) => {
+            {books.map((book) => {
                 const bookStatus = normalizeBookStatus(book.status)
-                const progress = book.totalPages ? Math.round((book.currentPage / book.totalPages) * 100) : 0
+                const progress = bookProgress(book.currentPage, book.totalPages)
 
                 return (
-                    <motion.div
-                        key={book.id}
-                        initial={{ opacity: 0, y: 18 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ ...springConfig.gentle, delay: Math.min(i, 20) * 0.04 }}
-                    >
                     <Card
-                        className="group cursor-pointer border-0 bg-card/50 hover:bg-card rounded-xl overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.25,1,0.5,1)] hover:-translate-y-1.5 hover:scale-[1.02] hover:shadow-[0_20px_40px_-15px_rgba(0,0,0,0.5)] active:scale-95"
+                        key={book.id}
+                        className="group relative min-w-0 overflow-hidden rounded-xl border-border/60 bg-card/80 hover:bg-card focus-within:ring-2 focus-within:ring-ring"
                         data-flip-from={`book-${book.id}`}
-                        onClick={() => onBookClick(book)}
                     >
+                        <button type="button" aria-label={`Open ${book.title}`} onClick={() => onBookClick(book)} className="absolute inset-0 z-10 rounded-xl focus-visible:outline-none" />
                         <CardContent className="p-3 md:p-4">
-                            <div className="aspect-[2/3] relative rounded-lg overflow-hidden mb-3 shadow-md group-hover:shadow-xl transition-all">
-                                {book.coverUrl ? (
-                                    <img
-                                        data-shared-item="cover"
-                                        src={book.coverUrl}
-                                        alt={book.title}
-                                        className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-500"
-                                    />
-                                ) : (
-                                    <div className="flex items-center justify-center h-full bg-muted text-muted-foreground">
-                                        <BookOpen className="h-10 w-10 opacity-50" />
-                                    </div>
-                                )}
+                            <div className="aspect-[2/3] relative rounded-lg overflow-hidden mb-3">
+                                <BookCover src={book.coverUrl} />
                                 {/* Status Badge */}
                                 <div className="absolute top-2 right-2">
                                     <Badge variant="secondary" className="bg-black/60 text-white border-0 text-[10px]" style={{ backdropFilter: 'blur(var(--glass-blur))', WebkitBackdropFilter: 'blur(var(--glass-blur))' }}>
@@ -128,12 +113,12 @@ export function LibraryGrid({ books, isLoading, onBookClick }: LibraryGridProps)
 
                             {bookStatus === 'reading' && (
                                 <div className="space-y-1">
-                                    <Progress value={progress} className="h-1.5" />
+                                    {progress !== null && <Progress value={progress} aria-label="Reading progress" className="h-1.5" />}
                                     <div className="flex justify-between items-center">
                                         <p className="text-[10px] text-muted-foreground">
-                                            p.{book.currentPage}/{book.totalPages || '?'}
+                                            p. {book.currentPage}{progress !== null ? ` / ${book.totalPages}` : ''}
                                         </p>
-                                        <p className="text-[10px] text-muted-foreground font-medium">{progress}%</p>
+                                        {progress !== null && <p className="text-[10px] text-muted-foreground font-medium">{progress}%</p>}
                                     </div>
                                 </div>
                             )}
@@ -150,7 +135,6 @@ export function LibraryGrid({ books, isLoading, onBookClick }: LibraryGridProps)
                             )}
                         </CardContent>
                     </Card>
-                    </motion.div>
                 )
             })}
         </div>

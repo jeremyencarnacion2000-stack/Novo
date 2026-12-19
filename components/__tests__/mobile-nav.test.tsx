@@ -34,6 +34,7 @@ jest.mock('@/lib/i18n', () => ({
       'sidebar.analytics': 'Analytics',
       'sidebar.focus': 'Focus',
       'sidebar.trackers': 'Trackers',
+      'sidebar.appearance': 'Apariencia',
     }[key] ?? key),
   }),
 }))
@@ -160,6 +161,16 @@ describe('MobileNav', () => {
 
     backSpy.mockRestore()
     replaceSpy.mockRestore()
+  })
+
+  it('opens Appearance through the workspace drawer', async () => {
+    const user = userEvent.setup()
+    renderMobileNav()
+
+    await user.click(screen.getByRole('button', { name: 'Open menu' }))
+    await user.click(screen.getByRole('button', { name: 'Apariencia' }))
+
+    expect(push).toHaveBeenCalledWith('/appearance')
   })
 
   it('never mutates history while opening or navigating from the drawer', async () => {

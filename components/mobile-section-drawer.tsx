@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import {
     Calendar, BarChart3, Timer, X,
     ListChecks, CheckSquare, KanbanSquare, TrendingUp,
-    BookOpen, Music,
+    BookOpen, Music, Shirt,
     Settings, User, Search, Plug, Mic,
     House, Brain, MessageCircle, Activity, Sparkles,
     type LucideIcon,
@@ -73,6 +73,7 @@ export function MobileSectionDrawer({ open = true, onClose, onOpenVoice, onOpenS
                 { title: t('sidebar.routines'), href: '/routines', icon: ListChecks },
                 { title: t('sidebar.trackers'), href: '/trackers', icon: TrendingUp },
                 { title: t('sidebar.library'), href: '/library', icon: BookOpen },
+                { title: t('sidebar.appearance'), href: '/appearance', icon: Shirt },
                 { title: t('sidebar.music'), href: '/music', icon: Music },
             ],
         },
