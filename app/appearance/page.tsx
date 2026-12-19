@@ -1,8 +1,4 @@
-'use client'
-
-import dynamic from 'next/dynamic'
-
-const AppearanceClient = dynamic(() => import('@/components/appearance-client'), { ssr: false })
+import AppearanceClient from '@/components/appearance-client'
 
 export default function AppearancePage() {
   return <AppearanceClient />

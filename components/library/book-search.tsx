@@ -1,16 +1,16 @@
 'use client'
 
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { searchBooks, getCoverUrl, getPrimaryGenre, OpenLibraryBook } from '@/lib/open-library'
-import { Loader2, Plus, Search, BookOpen } from 'lucide-react'
-import { useToast } from '@/hooks/use-toast'
+import { getCoverUrl, getPrimaryGenre, type OpenLibraryBook } from '@/lib/open-library'
+import { Loader2, Plus, Search, Check } from 'lucide-react'
+import { BookCover } from './book-cover'
 
 interface BookSearchProps {
-    onAddBook: (book: any) => void
+    onAddBook: (book: any) => Promise<boolean>
 }
 
 export function BookSearch({ onAddBook }: BookSearchProps) {
@@ -18,59 +18,38 @@ export function BookSearch({ onAddBook }: BookSearchProps) {
     const [results, setResults] = useState<OpenLibraryBook[]>([])
     const [isSearching, setIsSearching] = useState(false)
     const [addingBookId, setAddingBookId] = useState<string | null>(null)
-    const [hasSearched, setHasSearched] = useState(false)
-    const { toast } = useToast()
-    const debounceTimer = useRef<NodeJS.Timeout | null>(null)
-    const searchController = useRef<AbortController | null>(null)
-    const searchGeneration = useRef(0)
-
-    // Real-time search with debounce
-    const debouncedSearch = useCallback((searchQuery: string) => {
-        if (debounceTimer.current) {
-            clearTimeout(debounceTimer.current)
-        }
-        searchController.current?.abort()
-        searchController.current = null
-        const generation = ++searchGeneration.current
-
-        if (!searchQuery.trim()) {
-            setResults([])
-            setHasSearched(false)
-            return
-        }
-
-        if (searchQuery.trim().length < 2) return
-
-        debounceTimer.current = setTimeout(async () => {
-            const controller = new AbortController()
-            searchController.current = controller
-            setIsSearching(true)
-            setHasSearched(true)
-            try {
-                const books = await searchBooks(searchQuery, { signal: controller.signal })
-                if (generation !== searchGeneration.current || controller.signal.aborted) return
-                setResults(books)
-            } catch (error) {
-                if (controller.signal.aborted) return
-                console.error('Search failed:', error)
-                toast({
-                    title: 'Search failed',
-                    description: 'Could not fetch results from Open Library.',
-                    variant: 'destructive',
-                })
-            } finally {
-                if (generation === searchGeneration.current) setIsSearching(false)
-            }
-        }, 400) // 400ms debounce
-    }, [toast])
+    const [added, setAdded] = useState<string[]>([])
+    const [searchFailed, setSearchFailed] = useState(false)
+    const [retry, setRetry] = useState(0)
+    const searchQuery = query.trim()
 
     useEffect(() => {
-        debouncedSearch(query)
+        setResults([])
+        setSearchFailed(false)
+        setIsSearching(searchQuery.length >= 2)
+        if (searchQuery.length < 2) return
+
+        const controller = new AbortController()
+        const timer = setTimeout(async () => {
+            try {
+                const params = new URLSearchParams({ q: searchQuery, provider: 'open-library' })
+                const response = await fetch(`/api/books/search?${params}`, { signal: controller.signal })
+                if (!response.ok) throw new Error('Book search unavailable')
+                const books = await response.json()
+                if (!Array.isArray(books)) throw new Error('Invalid book search response')
+                if (!controller.signal.aborted) setResults(books)
+            } catch {
+                if (!controller.signal.aborted) setSearchFailed(true)
+            } finally {
+                if (!controller.signal.aborted) setIsSearching(false)
+            }
+        }, 400)
+
         return () => {
-            if (debounceTimer.current) clearTimeout(debounceTimer.current)
-            searchController.current?.abort()
+            clearTimeout(timer)
+            controller.abort()
         }
-    }, [query, debouncedSearch])
+    }, [searchQuery, retry])
 
     const handleAdd = async (book: OpenLibraryBook) => {
         setAddingBookId(book.key)
@@ -78,7 +57,7 @@ export function BookSearch({ onAddBook }: BookSearchProps) {
             const coverUrl = getCoverUrl(book.cover_i, 'L')
             const genre = getPrimaryGenre(book.subject)
 
-            await onAddBook({
+            const saved = await onAddBook({
                 title: book.title,
                 author: book.author_name?.[0] || 'Unknown Author',
                 coverUrl,
@@ -88,6 +67,7 @@ export function BookSearch({ onAddBook }: BookSearchProps) {
                 genre,
                 status: 'to-read'
             })
+            if (saved) setAdded((previous) => [...previous, book.key])
         } finally {
             setAddingBookId(null)
         }
@@ -98,6 +78,8 @@ export function BookSearch({ onAddBook }: BookSearchProps) {
             <div className="relative max-w-lg">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
+                    aria-label="Search Open Library"
+                    maxLength={200}
                     placeholder="Search by title, author, or ISBN..."
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
@@ -109,11 +91,11 @@ export function BookSearch({ onAddBook }: BookSearchProps) {
                 )}
             </div>
 
-            {!hasSearched && !query && (
+            {searchQuery.length < 2 && (
                 <div className="text-center py-12 text-muted-foreground">
                     <Search className="h-12 w-12 mx-auto mb-4 opacity-30" />
                     <p className="font-medium">Search for books</p>
-                    <p className="text-sm mt-1">Start typing to find books from Open Library's catalog</p>
+                    <p className="text-sm mt-1">Enter at least two characters to search Open Library.</p>
                 </div>
             )}
 
@@ -122,17 +104,7 @@ export function BookSearch({ onAddBook }: BookSearchProps) {
                     <Card key={book.key} className="flex flex-col bg-card/50 backdrop-blur-md border-border/50 rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-all hover:bg-card/80">
                         <CardHeader className="p-4">
                             <div className="aspect-[2/3] relative bg-muted/50 rounded-lg overflow-hidden mb-3 shadow-inner">
-                                {book.cover_i ? (
-                                    <img
-                                        src={getCoverUrl(book.cover_i, 'M') || ''}
-                                        alt={book.title}
-                                        className="object-cover w-full h-full hover:scale-105 transition-transform duration-500"
-                                    />
-                                ) : (
-                                    <div className="flex items-center justify-center h-full text-muted-foreground">
-                                        <BookOpen className="h-12 w-12 opacity-50" />
-                                    </div>
-                                )}
+                                <BookCover src={getCoverUrl(book.cover_i, 'M')} />
                                 {book.subject && book.subject.length > 0 && (
                                     <div className="absolute top-2 left-2">
                                         <Badge
@@ -161,22 +133,31 @@ export function BookSearch({ onAddBook }: BookSearchProps) {
                             <Button
                                 className="w-full rounded-lg"
                                 onClick={() => handleAdd(book)}
-                                disabled={addingBookId === book.key}
+                                disabled={addingBookId !== null || added.includes(book.key)}
                                 variant="secondary"
                             >
                                 {addingBookId === book.key ? (
                                     <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                                ) : added.includes(book.key) ? (
+                                    <Check className="h-4 w-4 mr-2" />
                                 ) : (
                                     <Plus className="h-4 w-4 mr-2" />
                                 )}
-                                Add to Library
+                                {added.includes(book.key) ? 'In library' : 'Add to Library'}
                             </Button>
                         </CardFooter>
                     </Card>
                 ))}
             </div>
 
-            {results.length === 0 && hasSearched && !isSearching && (
+            {searchFailed && (
+                <div className="text-center space-y-3 py-8">
+                    <p role="alert">Open Library is temporarily unavailable.</p>
+                    <Button variant="outline" onClick={() => setRetry((attempt) => attempt + 1)}>Retry</Button>
+                </div>
+            )}
+
+            {results.length === 0 && searchQuery.length >= 2 && !isSearching && !searchFailed && (
                 <div className="text-center py-12 text-muted-foreground">
                     No books found. Try a different search term.
                 </div>

@@ -19,7 +19,7 @@ export type Tab = 'twin' | 'personalization' | 'modules' | 'preferences' | 'ai_m
 // ─── All available modules ───────────────────────────────────────────────────
 import {
   Sun, Bot, Brain, Timer, GraduationCap, Briefcase, BookOpen, Sparkles,
-  Heart, Music, ListChecks, CheckSquare, KanbanSquare, TrendingUp
+  Shirt, Music, ListChecks, CheckSquare, KanbanSquare, TrendingUp
 } from 'lucide-react'
 
 export const ALL_MODULES = [
@@ -31,7 +31,7 @@ export const ALL_MODULES = [
   { id: 'business',  title: 'Business',          icon: Briefcase,    desc: 'Manage clients, deals, and projects.' },
   { id: 'library',   title: 'Library',           icon: BookOpen,     desc: 'Track reading lists and page logs.' },
   { id: 'spiritual', title: 'Spiritual',         icon: Sparkles,     desc: 'Record gratitude and affirmations.' },
-  { id: 'appearance',title: 'Fitness',           icon: Heart,        desc: 'Log fitness workouts and routines.' },
+  { id: 'appearance',title: 'Appearance',        icon: Shirt,        desc: 'Plan outfits and explore color palettes.' },
   { id: 'music',     title: 'Music Player',      icon: Music,        desc: 'Play ambient background music.' },
   { id: 'routines',  title: 'Routines',          icon: ListChecks,   desc: 'Habits and daily repeaters.' },
   { id: 'checklist', title: 'Checklist',         icon: CheckSquare,  desc: 'Rapid tasks and checklists.' },

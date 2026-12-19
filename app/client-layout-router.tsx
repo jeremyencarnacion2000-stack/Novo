@@ -21,7 +21,8 @@ export default function ClientLayoutRouter({ children }: { children: ReactNode }
   // without mounting the welcome carousel or app loading chrome first.
   if (
     pathname?.startsWith('/landing') ||
-    pathname?.startsWith('/app') ||
+    pathname === '/app' ||
+    pathname?.startsWith('/app/') ||
     pathname?.startsWith('/auth')
   ) return <>{children}</>
   return (

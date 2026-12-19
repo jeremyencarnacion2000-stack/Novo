@@ -2,8 +2,10 @@ import React from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import ClientLayout from '@/app/client-layout'
 
+let mockPathname = '/today'
+
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/today',
+  usePathname: () => mockPathname,
   useRouter: () => ({ replace: jest.fn(), push: jest.fn() }),
 }))
 jest.mock('next-auth/react', () => ({
@@ -88,6 +90,18 @@ jest.mock('@/components/network-status', () => ({ NetworkStatus: () => null }))
 jest.mock('@/lib/register-sw', () => ({ registerServiceWorker: jest.fn() }))
 
 describe('authenticated shell startup', () => {
+  it('uses the dashboard navigation for Appearance', async () => {
+    mockPathname = '/appearance'
+    mockDashboardShellRenders = 0
+    try {
+      render(<ClientLayout><main>Apariencia</main></ClientLayout>)
+      expect(await screen.findByText('Apariencia')).toBeVisible()
+      expect(mockDashboardShellRenders).toBeGreaterThan(0)
+    } finally {
+      mockPathname = '/today'
+    }
+  })
+
   it('shows the route while the optional music player chunk is still loading', async () => {
     render(<ClientLayout><main>Contenido de Hoy</main></ClientLayout>)
     expect(await screen.findByText('Contenido de Hoy')).toBeVisible()

@@ -225,7 +225,7 @@ function AuthWrapper({ children }: { children: React.ReactNode }) {
   // post-auth surface, not a public marketing page: keeping it out of this
   // allow-list prevents anonymous visitors from seeing the form while the
   // session request is still resolving.
-  const isPublicPage = pathname?.startsWith('/auth/') || pathname?.startsWith('/welcome') || pathname?.startsWith('/landing') || pathname?.startsWith('/app') || pathname?.startsWith('/privacy') || pathname?.startsWith('/terms') || pathname?.startsWith('/refunds')
+  const isPublicPage = pathname?.startsWith('/auth/') || pathname?.startsWith('/welcome') || pathname?.startsWith('/landing') || pathname === '/app' || pathname?.startsWith('/app/') || pathname?.startsWith('/privacy') || pathname?.startsWith('/terms') || pathname?.startsWith('/refunds')
   const isAuthFormPage = pathname?.startsWith('/auth/')
   // A protected route should never fall back to the acquisition carousel while
   // the session redirect settles. That was a subtle UX leak on client-side

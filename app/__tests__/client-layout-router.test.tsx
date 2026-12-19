@@ -58,6 +58,14 @@ describe('ClientLayoutRouter public-route isolation', () => {
     expect(screen.queryByTestId('application-shell')).not.toBeInTheDocument()
   })
 
+  it('keeps Appearance inside the application shell', () => {
+    pathname = '/appearance'
+
+    render(<ClientLayoutRouter><main>Apariencia</main></ClientLayoutRouter>)
+
+    expect(screen.getByTestId('application-shell')).toContainElement(screen.getByText('Apariencia'))
+  })
+
   it('keeps login and signup surfaces outside the authenticated shell', () => {
     pathname = '/auth/signin'
 

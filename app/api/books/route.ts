@@ -34,8 +34,12 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url)
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1'))
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50')))
+    const page = Number(searchParams.get('page') ?? '1')
+    const pageSize = Number(searchParams.get('limit') ?? '50')
+    if (!Number.isSafeInteger(page) || page < 1 || page > 20_000_000 || !Number.isSafeInteger(pageSize) || pageSize < 1) {
+      return NextResponse.json({ error: 'Invalid pagination' }, { status: 400 })
+    }
+    const limit = Math.min(100, pageSize)
     const skip = (page - 1) * limit
 
     const where = { userId: session.user.id }
@@ -43,7 +47,7 @@ export async function GET(request: NextRequest) {
     const [books, total] = await Promise.all([
       prisma.book.findMany({
         where,
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
         skip,
         take: limit,
       }),

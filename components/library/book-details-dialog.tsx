@@ -3,7 +3,7 @@
 import { useLastModalValue } from '@/hooks/use-last-modal-value'
 import { confirmNovo } from '@/lib/confirm-modal'
 import { useState, useEffect, useRef } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -13,9 +13,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
-import { Star, Trash2, Save, BookOpen, ExternalLink, Smartphone, BookMarked, Headphones } from 'lucide-react'
+import { Star, Trash2, Save, ExternalLink, Smartphone, BookMarked, Headphones } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { normalizeBookStatus, type BookStatus } from '@/lib/books/status'
+import { bookProgress } from '@/lib/books/progress'
+import { BookCover } from './book-cover'
 
 interface BookDetailsDialogProps {
     book: any
@@ -42,10 +44,13 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
     const noteInputRef = useRef<HTMLInputElement>(null)
 
     const flipKey = `book-${book?.id}`
-    const handleClose = onClose
+    const busy = isSaving || isDeleting
+    const handleClose = () => {
+        if (!busy) onClose()
+    }
 
     useEffect(() => {
-        if (book) {
+        if (isOpen && book) {
             setCurrentPage(book.currentPage || 0)
             setStatus(normalizeBookStatus(book.status))
             setRating(book.rating || 0)
@@ -55,7 +60,7 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
             setFormat(book.format || 'digital')
             setGenre(book.genre || '')
         }
-    }, [book])
+    }, [book, isOpen])
 
     if (!book) return null
 
@@ -131,58 +136,51 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
     }
 
     const handleAddPageNote = () => {
-        if (pageInputRef.current?.value && noteInputRef.current?.value) {
+        const pageInput = pageInputRef.current
+        const noteInput = noteInputRef.current
+        if (pageInput && noteInput && pageInput.reportValidity() && noteInput.value.trim() && pageNotes.length < 200) {
             const newNote = {
-                page: parseInt(pageInputRef.current.value),
-                note: noteInputRef.current.value,
+                page: pageInput.valueAsNumber,
+                note: noteInput.value.trim(),
                 date: new Date().toISOString()
             }
             const currentNotes = Array.isArray(pageNotes) ? pageNotes : []
             setPageNotes([...currentNotes, newNote].sort((a: any, b: any) => a.page - b.page))
-            noteInputRef.current.value = ''
-            pageInputRef.current.value = ''
-            pageInputRef.current.focus()
+            noteInput.value = ''
+            pageInput.value = ''
+            pageInput.focus()
         }
     }
 
     const handleFindPDF = () => {
         const searchQuery = `${book.title} ${book.author || ''} PDF`
-        window.open(`https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`, '_blank')
+        window.open(`https://www.google.com/search?q=${encodeURIComponent(searchQuery)}`, '_blank', 'noopener,noreferrer')
     }
 
-    const progress = book.totalPages ? Math.round((currentPage / book.totalPages) * 100) : 0
+    const progress = bookProgress(currentPage, book.totalPages)
 
     const FormatIcon = format === 'physical' ? BookMarked : format === 'audiobook' ? Headphones : Smartphone
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
-            <DialogContent motionId={flipKey} className="max-w-3xl max-h-[90dvh] overflow-hidden flex flex-col bg-background/90 backdrop-blur-xl border-border/50 rounded-3xl shadow-2xl">
-                <DialogHeader>
-                    <DialogTitle className="text-xl font-bold tracking-tight">Book Details</DialogTitle>
+            <DialogContent motionId={flipKey} showCloseButton={!busy} className="flex max-h-[90dvh] flex-col overflow-hidden rounded-3xl border-border/60 bg-background/95 p-4 shadow-2xl backdrop-blur-xl sm:max-w-3xl sm:p-6">
+                <DialogHeader className="shrink-0 pr-7 text-left">
+                    <DialogTitle data-shared-item="title" className="break-words text-xl font-bold tracking-tight">{book.title}</DialogTitle>
+                    {book.author && <p className="text-sm text-muted-foreground">{book.author}</p>}
+                    <DialogDescription className="sr-only">Manage reading progress and notes for {book.title}.</DialogDescription>
                 </DialogHeader>
 
-                <div className="flex-1 overflow-hidden flex flex-col md:flex-row gap-6 p-1">
+                <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-1 md:flex-row">
                     {/* Left Column: Cover & Key Info */}
-                    <div className="w-full md:w-1/3 flex flex-col gap-4">
-                        <div className="aspect-[2/3] relative bg-muted/50 rounded-xl overflow-hidden shadow-lg border border-border/50">
-                            {book.coverUrl ? (
-                                <img
-                                    data-shared-item="cover"
-                                    src={book.coverUrl}
-                                    alt={book.title}
-                                    className="object-cover w-full h-full"
-                                />
-                            ) : (
-                                <div className="flex items-center justify-center h-full text-muted-foreground">
-                                    <BookOpen className="h-16 w-16 opacity-50" />
-                                </div>
-                            )}
+                    <div className="grid w-full shrink-0 grid-cols-[5rem_minmax(0,1fr)] content-start gap-3 md:flex md:w-1/3 md:flex-col">
+                        <div className="relative row-span-3 aspect-[2/3] w-full shrink-0 overflow-hidden rounded-xl border border-border/50 bg-muted/50">
+                            <BookCover src={book.coverUrl} />
                         </div>
 
                         <div className="space-y-2">
                             <Label>Status</Label>
                             <Select value={status} onValueChange={(value) => setStatus(normalizeBookStatus(value))}>
-                                <SelectTrigger className="rounded-xl bg-background/50 border-border/50">
+                                <SelectTrigger aria-label="Reading status" className="rounded-xl bg-background/50 border-border/50">
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent className="rounded-xl bg-background/90 backdrop-blur-xl border-border/50">
@@ -198,7 +196,7 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                         <div className="space-y-2">
                             <Label>Format</Label>
                             <Select value={format} onValueChange={setFormat}>
-                                <SelectTrigger className="rounded-xl bg-background/50 border-border/50">
+                                <SelectTrigger aria-label="Book format" className="rounded-xl bg-background/50 border-border/50">
                                     <FormatIcon className="h-4 w-4 mr-2" />
                                     <SelectValue />
                                 </SelectTrigger>
@@ -230,8 +228,10 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                                         key={star}
                                         variant="ghost"
                                         size="icon"
-                                        className={`h-8 w-8 hover:bg-transparent ${star <= rating ? 'text-yellow-400' : 'text-muted-foreground/30'}`}
-                                        onClick={() => setRating(star)}
+                                        className={`h-8 min-w-0 flex-1 hover:bg-transparent ${star <= rating ? 'text-yellow-400' : 'text-muted-foreground/30'}`}
+                                        aria-label={`Rate ${star} out of 5`}
+                                        aria-pressed={star === rating}
+                                        onClick={() => setRating(rating === star ? 0 : star)}
                                     >
                                         <Star className={`h-6 w-6 ${star <= rating ? 'fill-current' : ''}`} />
                                     </Button>
@@ -241,12 +241,10 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                     </div>
 
                     {/* Right Column: Details & Tabs */}
-                    <div className="flex-1 flex flex-col overflow-hidden">
+                    <div className="flex min-w-0 flex-1 flex-col">
                         <div className="mb-4">
-                            <h2 data-shared-item="title" className="text-2xl font-bold mb-1 tracking-tight">{book.title}</h2>
-                            <p className="text-lg text-muted-foreground">{book.author}</p>
-                            <div className="flex flex-wrap items-center gap-2 mt-2">
-                                {book.totalPages && (
+                            <div className="flex flex-wrap items-center gap-2">
+                                {book.totalPages > 0 && (
                                     <span className="text-sm text-muted-foreground">
                                         {book.totalPages} pages
                                     </span>
@@ -277,24 +275,25 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
 
                         {/* Progress */}
                         <div className="space-y-3 mb-4 bg-secondary/30 p-4 rounded-xl border border-border/50">
-                            <div className="flex justify-between text-sm font-medium">
+                            <div className="flex flex-wrap justify-between gap-2 text-sm font-medium">
                                 <span>Progress</span>
-                                <span>{currentPage} / {book.totalPages || '?'} pages ({progress}%)</span>
+                                <span>{progress === null ? `Page ${currentPage} · Total unknown` : `${currentPage} / ${book.totalPages} pages (${progress}%)`}</span>
                             </div>
-                            <Slider
-                                value={[currentPage]}
-                                max={book.totalPages > 0 ? book.totalPages : 500}
-                                step={1}
-                                onValueChange={(vals) => {
-                                    const max = book.totalPages > 0 ? book.totalPages : 99999
-                                    setCurrentPage(Math.min(vals[0], max))
-                                }}
-                                className="w-full"
-                            />
+                            {progress !== null && (
+                                <Slider
+                                    aria-label="Reading progress"
+                                    value={[Math.min(currentPage, book.totalPages)]}
+                                    max={book.totalPages}
+                                    step={1}
+                                    onValueChange={([page]) => setCurrentPage(page)}
+                                    className="w-full"
+                                />
+                            )}
                             {/* Quick page input */}
                             <div className="flex items-center gap-2">
-                                <Label className="text-xs text-muted-foreground whitespace-nowrap">Go to page:</Label>
+                                <Label htmlFor="book-current-page" className="text-xs text-muted-foreground whitespace-nowrap">Go to page</Label>
                                 <Input
+                                    id="book-current-page"
                                     type="number"
                                     min={0}
                                     max={book.totalPages > 0 ? book.totalPages : 99999}
@@ -325,8 +324,8 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                             </Button>
                         </div>
 
-                        <Tabs defaultValue="notes" className="flex-1 flex flex-col overflow-hidden">
-                            <TabsList className="w-full justify-start bg-secondary/50 rounded-xl p-1">
+                        <Tabs defaultValue="notes" className="min-w-0">
+                            <TabsList className="h-auto w-full flex-wrap justify-start rounded-xl bg-secondary/50 p-1">
                                 <TabsTrigger value="notes" className="rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm text-xs">General Notes</TabsTrigger>
                                 <TabsTrigger value="page-notes" className="rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm text-xs">Page Notes</TabsTrigger>
                                 <TabsTrigger value="review" className="rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm text-xs">Review</TabsTrigger>
@@ -334,6 +333,8 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
 
                             <TabsContent value="notes" className="flex-1 mt-3">
                                 <Textarea
+                                    aria-label="General notes"
+                                    maxLength={10000}
                                     placeholder="Add your personal notes here..."
                                     className="h-full min-h-[150px] resize-none bg-background/50 border-border/50 rounded-xl focus-visible:ring-primary/50"
                                     value={notes}
@@ -342,8 +343,10 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                             </TabsContent>
 
                             <TabsContent value="page-notes" className="flex-1 mt-3 flex flex-col gap-3">
-                                <div className="flex gap-2">
+                                <div className="flex flex-wrap gap-2">
                                     <Input
+                                        aria-label="Page number for note"
+                                        required
                                         type="number"
                                         placeholder="Page"
                                         min={1}
@@ -352,14 +355,16 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                                         ref={pageInputRef}
                                     />
                                     <Input
+                                        aria-label="Page note"
+                                        maxLength={5000}
                                         placeholder="Note for this page..."
-                                        className="flex-1 bg-background/50 border-border/50 rounded-xl text-sm"
+                                        className="min-w-24 flex-1 bg-background/50 border-border/50 rounded-xl text-sm"
                                         ref={noteInputRef}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter') handleAddPageNote()
                                         }}
                                     />
-                                    <Button onClick={handleAddPageNote} className="rounded-xl" size="sm">Add</Button>
+                                    <Button onClick={handleAddPageNote} disabled={pageNotes.length >= 200} className="rounded-xl" size="sm">Add</Button>
                                 </div>
                                 <ScrollArea className="flex-1 border border-border/50 rounded-xl p-3 bg-background/30 max-h-[200px]">
                                     {Array.isArray(pageNotes) && pageNotes.length > 0 ? (
@@ -378,7 +383,8 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                                                     <Button
                                                         variant="ghost"
                                                         size="icon"
-                                                        className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                                                        aria-label={`Remove note on page ${note.page}`}
+                                                        className="h-8 w-8 shrink-0"
                                                         onClick={() => {
                                                             const newNotes = pageNotes.filter((_, i) => i !== index)
                                                             setPageNotes(newNotes)
@@ -399,6 +405,8 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
 
                             <TabsContent value="review" className="flex-1 mt-3">
                                 <Textarea
+                                    aria-label="Review"
+                                    maxLength={10000}
                                     placeholder="Write your review..."
                                     className="h-full min-h-[150px] resize-none bg-background/50 border-border/50 rounded-xl focus-visible:ring-primary/50"
                                     value={review}
@@ -409,20 +417,20 @@ export function BookDetailsDialog({ book: selectedBook, isOpen, onClose, onUpdat
                     </div>
                 </div>
 
-                <DialogFooter className="mt-4 flex justify-between items-center">
+                <DialogFooter className="mt-2 shrink-0 flex-row flex-wrap items-center justify-between gap-2">
                     <Button
                         variant="destructive"
                         onClick={handleDelete}
-                        disabled={isDeleting}
+                        disabled={busy}
                         className="rounded-xl"
                         size="sm"
                     >
-                        <Trash2 className="h-4 w-4 mr-2" />
-                        Delete
+                        <Trash2 className="h-4 w-4" />
+                        <span className="sr-only sm:not-sr-only">Delete</span>
                     </Button>
                     <div className="flex gap-2">
-                        <Button variant="outline" onClick={onClose} className="rounded-xl" size="sm">Cancel</Button>
-                        <Button onClick={handleSave} disabled={isSaving} className="rounded-xl" size="sm">
+                        <Button variant="outline" onClick={handleClose} disabled={busy} className="rounded-xl" size="sm">Cancel</Button>
+                        <Button onClick={handleSave} disabled={busy} className="rounded-xl" size="sm">
                             <Save className="h-4 w-4 mr-2" />
                             Save Changes
                         </Button>

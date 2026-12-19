@@ -10,44 +10,51 @@ import { Input } from '@/components/ui/input'
 import { Plus, Library as LibraryIcon, Search, ArrowUpDown, Sparkles, X } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/hooks/use-toast'
-import { ScrollReveal } from '@/components/ui/scroll-reveal'
 import { createClientIdempotencyKey } from '@/lib/client-idempotency'
 
 export default function LibraryPage() {
   const [books, setBooks] = useState<any[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [selectedBook, setSelectedBook] = useState<any>(null)
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
   const [view, setView] = useState<'library' | 'search' | 'discover'>('library')
   const [sortBy, setSortBy] = useState<'recent' | 'title' | 'author' | 'rating'>('recent')
   const [filterQuery, setFilterQuery] = useState('')
   const bookIntentKeys = useRef(new Map<string, { fingerprint: string; key: string }>())
+  const libraryRequest = useRef<AbortController | null>(null)
   const { toast } = useToast()
 
-  const fetchBooks = useCallback(async (signal?: AbortSignal) => {
+  const fetchBooks = useCallback(async () => {
+    libraryRequest.current?.abort()
+    const controller = new AbortController()
+    libraryRequest.current = controller
     setIsLoading(true)
+    setLoadFailed(false)
     try {
-      const response = await fetch('/api/books', { cache: 'no-store', signal })
-      if (!response.ok) throw new Error(`Library request failed: ${response.status}`)
-      const data = await response.json()
-      if (!signal?.aborted) setBooks(Array.isArray(data) ? data : [])
-    } catch (error: unknown) {
-      if ((error as { name?: string })?.name === 'AbortError' || signal?.aborted) return
-      console.error('Failed to fetch books:', error)
-      toast({
-        title: 'Error',
-        description: 'Failed to load your library.',
-        variant: 'destructive',
-      })
+      const collected = new Map()
+      let totalPages = 1
+      for (let page = 1; page <= totalPages; page++) {
+        const response = await fetch(`/api/books?page=${page}&limit=100`, { cache: 'no-store', signal: controller.signal })
+        if (!response.ok) throw new Error('Library request failed')
+        const data = await response.json()
+        if (!Array.isArray(data)) throw new Error('Invalid library response')
+        const reportedPages = Number(response.headers.get('X-Total-Pages'))
+        if (page === 1 && Number.isSafeInteger(reportedPages) && reportedPages > 1) totalPages = reportedPages
+        for (const book of data) collected.set(book.id, book)
+        if (controller.signal.aborted) return
+      }
+      setBooks([...collected.values()])
+    } catch {
+      if (!controller.signal.aborted) setLoadFailed(true)
     } finally {
-      if (!signal?.aborted) setIsLoading(false)
+      if (!controller.signal.aborted) setIsLoading(false)
     }
-  }, [toast])
+  }, [])
 
   useEffect(() => {
-    const controller = new AbortController()
-    void fetchBooks(controller.signal)
-    return () => controller.abort()
+    void fetchBooks()
+    return () => libraryRequest.current?.abort()
   }, [fetchBooks])
 
   const handleBookClick = (book: any) => {
@@ -55,9 +62,9 @@ export default function LibraryPage() {
     setIsDetailsOpen(true)
   }
 
-  const handleBookUpdate = async () => {
-    await fetchBooks()
+  const handleBookUpdate = () => {
     setIsDetailsOpen(false)
+    void fetchBooks()
   }
 
   const handleAddBook = async (bookData: any) => {
@@ -87,20 +94,18 @@ export default function LibraryPage() {
             : 'Book added to your library successfully.',
         })
         bookIntentKeys.current.delete(identity)
-        await fetchBooks()
-        if (view === 'search') {
-          // Stay on search so user can add more
-        }
+        void fetchBooks()
+        return true
       } else {
         throw new Error('Failed to add book')
       }
-    } catch (error) {
-      console.error('Error adding book:', error)
+    } catch {
       toast({
         title: 'Error',
         description: 'Failed to add book to library.',
         variant: 'destructive',
       })
+      return false
     }
   }
 
@@ -110,7 +115,7 @@ export default function LibraryPage() {
 
     // Apply text filter
     if (filterQuery.trim()) {
-      const q = filterQuery.toLowerCase()
+      const q = filterQuery.trim().toLowerCase()
       filtered = filtered.filter(book =>
         book.title?.toLowerCase().includes(q) ||
         book.author?.toLowerCase().includes(q) ||
@@ -140,13 +145,13 @@ export default function LibraryPage() {
     <div className="flex-1 h-full p-4 md:p-8 pt-6 overflow-hidden">
       <div className="liquid-glass h-full flex flex-col space-y-4 bg-background/80 backdrop-blur-xl rounded-3xl border border-border/50 shadow-2xl p-4 md:p-6 overflow-hidden">
         {/* Header */}
-        <ScrollReveal className="flex-shrink-0">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <h2 className="text-2xl md:text-3xl font-bold tracking-tight">Library</h2>
-          <div className="flex items-center space-x-1 bg-secondary/50 p-1 rounded-xl backdrop-blur-md">
+        <div className="flex shrink-0 flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+          <h1 className="text-2xl md:text-3xl font-bold tracking-tight">Library</h1>
+          <div className="flex flex-wrap items-center gap-1 bg-secondary/50 p-1 rounded-xl">
             <Button
               variant={view === 'library' ? 'secondary' : 'ghost'}
               onClick={() => setView('library')}
+              aria-pressed={view === 'library'}
               size="sm"
               className={`rounded-lg transition-all text-xs ${view === 'library' ? 'bg-background shadow-sm' : 'hover:bg-background/50'}`}
             >
@@ -156,6 +161,7 @@ export default function LibraryPage() {
             <Button
               variant={view === 'search' ? 'secondary' : 'ghost'}
               onClick={() => setView('search')}
+              aria-pressed={view === 'search'}
               size="sm"
               className={`group rounded-lg transition-all text-xs ${view === 'search' ? 'bg-background shadow-sm' : 'hover:bg-background/50'}`}
             >
@@ -165,6 +171,7 @@ export default function LibraryPage() {
             <Button
               variant={view === 'discover' ? 'secondary' : 'ghost'}
               onClick={() => setView('discover')}
+              aria-pressed={view === 'discover'}
               size="sm"
               className={`group rounded-lg transition-all text-xs ${view === 'discover' ? 'bg-background shadow-sm' : 'hover:bg-background/50'}`}
             >
@@ -173,7 +180,6 @@ export default function LibraryPage() {
             </Button>
           </div>
         </div>
-        </ScrollReveal>
 
         {/* Filter bar for My Books */}
         {view === 'library' && (
@@ -181,6 +187,7 @@ export default function LibraryPage() {
             <div className="relative w-64 focus-within:w-80 max-w-full transition-all duration-300 ease-out">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
+                aria-label="Filter books"
                 placeholder="Filter by title, author, or genre..."
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
@@ -188,6 +195,8 @@ export default function LibraryPage() {
               />
               {filterQuery && (
                 <button
+                  type="button"
+                  aria-label="Clear book filter"
                   onClick={() => setFilterQuery('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
@@ -195,8 +204,8 @@ export default function LibraryPage() {
                 </button>
               )}
             </div>
-            <Select value={sortBy} onValueChange={(value: any) => setSortBy(value)}>
-              <SelectTrigger className="w-full sm:w-[160px] h-9 bg-background/50 backdrop-blur-sm border-border/50 rounded-xl text-sm">
+            <Select value={sortBy} onValueChange={(value) => setSortBy(value as typeof sortBy)}>
+              <SelectTrigger aria-label="Sort books" className="w-full sm:w-[160px] h-9 bg-background/50 backdrop-blur-sm border-border/50 rounded-xl text-sm">
                 <ArrowUpDown className="w-3.5 h-3.5 mr-1.5 text-muted-foreground" />
                 <SelectValue placeholder="Sort by" />
               </SelectTrigger>
@@ -213,11 +222,22 @@ export default function LibraryPage() {
         {/* Content */}
         <div className="flex-1 overflow-y-auto min-h-0 custom-scrollbar rounded-xl bg-background/40 border border-border/50 p-4">
           {view === 'library' && (
-            <LibraryGrid
-              books={filteredBooks}
-              isLoading={isLoading}
-              onBookClick={handleBookClick}
-            />
+            <>
+              {loadFailed && (
+                <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+                  <p role="alert">Could not load your library.</p>
+                  <Button size="sm" variant="outline" onClick={fetchBooks}>Retry</Button>
+                </div>
+              )}
+              {(!loadFailed || books.length > 0) && (
+                <LibraryGrid
+                  books={filteredBooks}
+                  isLoading={isLoading && books.length === 0}
+                  isFiltered={Boolean(filterQuery.trim()) && books.length > 0}
+                  onBookClick={handleBookClick}
+                />
+              )}
+            </>
           )}
           {view === 'search' && (
             <BookSearch onAddBook={handleAddBook} />

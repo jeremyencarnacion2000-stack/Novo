@@ -27,99 +27,91 @@ export async function GET() {
         const existingTitles = new Set(userBooks.map(b => b.title.toLowerCase()))
 
         // 2. Extract taste profile
-        const genreCounts: Record<string, number> = {}
-        const authorCounts: Record<string, number> = {}
+        const genreCounts = new Map<string, number>()
+        const authorCounts = new Map<string, number>()
 
         for (const book of userBooks) {
             // Weight by rating (highly rated = stronger signal)
             const weight = book.rating && book.rating >= 4 ? 2 : 1
 
             if (book.genre) {
-                genreCounts[book.genre] = (genreCounts[book.genre] || 0) + weight
+                genreCounts.set(book.genre, (genreCounts.get(book.genre) ?? 0) + weight)
             }
             if (book.categories) {
                 book.categories.split(',').forEach(cat => {
                     const c = cat.trim()
-                    if (c) genreCounts[c] = (genreCounts[c] || 0) + weight
+                    if (c) genreCounts.set(c, (genreCounts.get(c) ?? 0) + weight)
                 })
             }
             if (book.author) {
-                authorCounts[book.author] = (authorCounts[book.author] || 0) + weight
+                authorCounts.set(book.author, (authorCounts.get(book.author) ?? 0) + weight)
             }
         }
 
         // 3. Sort by frequency to get top preferences
-        const topGenres = Object.entries(genreCounts)
+        const topGenres = [...genreCounts]
             .sort((a, b) => b[1] - a[1])
             .slice(0, 3)
             .map(([g]) => g)
 
-        const topAuthors = Object.entries(authorCounts)
+        const topAuthors = [...authorCounts]
             .sort((a, b) => b[1] - a[1])
             .slice(0, 2)
             .map(([a]) => a)
 
         // 4. Search Open Library for recommendations
-        const recommendations: any[] = []
-
         // If no taste profile, return popular subjects
         const searchGenres = topGenres.length > 0
             ? topGenres
             : ['self-help', 'business', 'psychology']
 
-        // Search by genres
-        const genrePromises = searchGenres.map(g => searchBySubject(g, 8))
-        const genreResults = await Promise.all(genrePromises)
-
-        for (let i = 0; i < genreResults.length; i++) {
-            for (const book of genreResults[i]) {
-                if (!existingTitles.has(book.title.toLowerCase()) && book.cover_i) {
-                    recommendations.push({
-                        key: book.key,
-                        title: book.title,
-                        author: book.author_name?.[0] || 'Unknown Author',
-                        coverUrl: getCoverUrl(book.cover_i, 'M'),
-                        totalPages: book.number_of_pages_median || 0,
-                        isbn: book.isbn?.[0],
-                        genre: getPrimaryGenre(book.subject) || searchGenres[i],
-                        year: book.first_publish_year,
-                        reason: `Based on your interest in ${searchGenres[i]}`,
-                    })
-                }
-            }
-        }
-
-        // Search by favorite authors
-        for (const author of topAuthors) {
-            const authorBooks = await searchByAuthor(author, 6)
-            for (const book of authorBooks) {
-                if (!existingTitles.has(book.title.toLowerCase()) && book.cover_i) {
-                    recommendations.push({
-                        key: book.key,
-                        title: book.title,
-                        author: book.author_name?.[0] || author,
-                        coverUrl: getCoverUrl(book.cover_i, 'M'),
-                        totalPages: book.number_of_pages_median || 0,
-                        isbn: book.isbn?.[0],
-                        genre: getPrimaryGenre(book.subject),
-                        year: book.first_publish_year,
-                        reason: `More from ${author}`,
-                    })
-                }
-            }
-        }
-
-        // 5. Deduplicate by title and return top 12
-        const seen = new Set<string>()
-        const unique = recommendations.filter(r => {
-            const key = r.title.toLowerCase()
-            if (seen.has(key)) return false
-            seen.add(key)
-            return true
+        const searches = [
+            ...searchGenres.map((genre) => ({
+                books: searchBySubject(genre, 8),
+                genre,
+                author: null,
+                reason: topGenres.length ? `Based on your interest in ${genre}` : `Explore ${genre}`,
+            })),
+            ...topAuthors.map((author) => ({
+                books: searchByAuthor(author, 6),
+                genre: null,
+                author,
+                reason: `More from ${author}`,
+            })),
+        ]
+        const results = await Promise.allSettled(searches.map(({ books }) => books))
+        const partial = results.some((result) => result.status === 'rejected')
+        const seenTitles = new Set(existingTitles)
+        const seenKeys = new Set<string>()
+        const recommendations = results.flatMap((result, index) => {
+            if (result.status === 'rejected') return []
+            const { genre, author, reason } = searches[index]
+            return result.value.flatMap((book) => {
+                const titleKey = book.title.trim().toLowerCase()
+                if (seenTitles.has(titleKey) || seenKeys.has(book.key)) return []
+                seenTitles.add(titleKey)
+                seenKeys.add(book.key)
+                return [{
+                    key: book.key,
+                    title: book.title,
+                    author: book.author_name?.[0] || author || 'Unknown Author',
+                    coverUrl: getCoverUrl(book.cover_i, 'M'),
+                    totalPages: book.number_of_pages_median || 0,
+                    isbn: book.isbn?.[0],
+                    genre: getPrimaryGenre(book.subject) || genre,
+                    year: book.first_publish_year,
+                    reason,
+                }]
+            })
         }).slice(0, 12)
 
+        if (partial && recommendations.length === 0) {
+            return NextResponse.json({ error: 'Book catalog temporarily unavailable' }, { status: 502 })
+        }
+
         return NextResponse.json({
-            recommendations: unique,
+            recommendations,
+            partial,
             profile: {
                 topGenres: searchGenres,
                 topAuthors,
