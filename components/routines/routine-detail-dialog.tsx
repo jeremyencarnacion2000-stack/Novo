@@ -16,30 +16,27 @@ interface RoutineDetailDialogProps {
 
 export function RoutineDetailDialog({ open, onClose, routine: selectedRoutine, onUpdateProgress }: RoutineDetailDialogProps) {
   const routine = useLastModalValue(selectedRoutine)
-  const [isWorkoutActive, setIsWorkoutActive] = useState(false)
+  const [workoutDayId, setWorkoutDayId] = useState<string | null>(null)
 
   const handleClose = onClose
 
   if (!routine) return null
 
-  const handleStartWorkout = () => {
-    setIsWorkoutActive(true)
-  }
-
   const handleCompleteWorkout = () => {
-    setIsWorkoutActive(false)
+    setWorkoutDayId(null)
     onClose()
   }
 
   const handleCancelWorkout = () => {
-    setIsWorkoutActive(false)
+    setWorkoutDayId(null)
   }
 
   return (
     <>
-      {isWorkoutActive && (
+      {workoutDayId && (
         <ActiveWorkoutSession
           routine={routine}
+          initialDayId={workoutDayId}
           onComplete={handleCompleteWorkout}
           onCancel={handleCancelWorkout}
         />
@@ -48,7 +45,7 @@ export function RoutineDetailDialog({ open, onClose, routine: selectedRoutine, o
         <DialogContent
           motionId={`routine-${routine.id}`}
           data-testid="routine-detail-dialog"
-          className="max-w-7xl w-[calc(100vw-1.5rem)] h-[min(88dvh,900px)] p-0 shadow-none [&>button]:text-foreground [&>button]:z-20 z-[5001] rounded-[24px] md:w-[95vw] md:h-[90dvh] md:rounded-[32px] overflow-hidden !bg-popover/95 dark:!bg-black/90 backdrop-blur-2xl border border-border/40 dark:border-white/10 liquid-glass-premium"
+          className="w-[calc(100vw-1.5rem)] h-[min(88dvh,900px)] p-0 [&>button]:text-foreground [&>button]:z-20 z-[5001] rounded-[24px] sm:max-w-4xl md:w-[95vw] md:h-[90dvh] md:rounded-[32px] overflow-hidden !bg-popover/95 text-popover-foreground backdrop-blur-xl border border-border"
         >
           {/* Content Viewport — overflow-y-auto directly on this div */}
           <DialogTitle className="sr-only">{routine.name}</DialogTitle>
@@ -56,8 +53,9 @@ export function RoutineDetailDialog({ open, onClose, routine: selectedRoutine, o
           <div data-testid="routine-detail-scroll" className="relative z-10 h-full w-full overflow-y-auto custom-scrollbar">
             <div className="p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:p-8 lg:p-10">
               <RoutineDetailView
+                key={routine.id}
                 routine={routine}
-                onStartWorkout={handleStartWorkout}
+                onStartWorkout={setWorkoutDayId}
               />
             </div>
           </div>

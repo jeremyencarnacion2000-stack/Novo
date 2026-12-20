@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Plus, Upload } from 'lucide-react'
 import { RoutinesList } from '@/components/routines/routines-list'
@@ -18,25 +18,15 @@ import { useTranslation } from '@/lib/i18n'
 import { createClientIdempotencyKey } from '@/lib/client-idempotency'
 
 export default function RoutinesPage() {
-  const { data: routines, error, isLoading, mutate } = useRoutines()
+  const { data: routines, error, isLoading, isValidating, mutate } = useRoutines()
   const { mutate: globalMutate } = useSWRConfig()
   const { toast } = useToast()
   const { bioState } = useCognitiveEngine()
   const { language } = useTranslation()
   const isReducedCapacity = bioState.phase === 'SYNAPTIC_FATIGUE' || bioState.phase === 'REDUCED_CAPACITY_MODE'
   const copy = language === 'es'
-    ? { title: 'Tus rutinas', description: 'Pequeños hábitos que ayudan a Novo a cuidar tu día.', import: 'Importar rutina', add: 'Añadir rutina', simplify: 'Mostrando solo lo esencial mientras recuperas energía.' }
-    : { title: 'Your routines', description: 'Small habits that help Novo take care of your day.', import: 'Import routine', add: 'Add routine', simplify: 'Showing only the essentials while you recover your energy.' }
-
-  useEffect(() => {
-    if (error) {
-      toast({
-            title: language === 'es' ? 'No pudimos cargar tus rutinas' : 'We could not load your routines',
-            description: language === 'es' ? 'Inténtalo de nuevo en unos instantes.' : 'Please try again in a moment.',
-        variant: 'destructive',
-      })
-    }
-  }, [error, toast])
+    ? { title: 'Tus rutinas', description: 'Organiza tus entrenamientos y consulta tu progreso.', import: 'Importar rutina', add: 'Añadir rutina', simplify: 'Mostrando solo lo esencial mientras recuperas energía.', error: 'No se pudieron actualizar tus rutinas.', retry: 'Reintentar' }
+    : { title: 'Your routines', description: 'Plan your workouts and review your progress.', import: 'Import routine', add: 'Add routine', simplify: 'Showing only the essentials while you recover your energy.', error: 'Could not refresh your routines.', retry: 'Retry' }
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingRoutine, setEditingRoutine] = useState<Routine | undefined>()
@@ -264,7 +254,7 @@ export default function RoutinesPage() {
 
   if (isLoading) {
     return (
-      <div className="flex flex-col gap-6 animate-pulse">
+      <div className="flex flex-col gap-6 motion-safe:animate-pulse">
         <div className="flex items-center justify-between">
           <div className="space-y-2">
             <div className="h-8 w-28 bg-foreground/5 rounded-2xl" />
@@ -284,7 +274,7 @@ export default function RoutinesPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6 md:gap-8">
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 md:gap-8">
       <ScrollReveal>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -301,7 +291,7 @@ export default function RoutinesPage() {
             }}
             data-flip-from="btn-import-routine"
             variant="outline"
-            className="w-full sm:w-auto"
+            className="h-10 w-full rounded-full shadow-none sm:w-auto"
           >
             <Upload data-shared-item="icon" className="h-4 w-4 mr-2" />
             <span data-shared-item="text">{copy.import}</span>
@@ -309,7 +299,7 @@ export default function RoutinesPage() {
           <Button
             onClick={() => setDialogOpen(true)}
             data-flip-from="btn-new-routine"
-            className="w-full sm:w-auto"
+            className="h-10 w-full rounded-full bg-foreground text-background shadow-none hover:bg-foreground/90 sm:w-auto"
           >
             <Plus data-shared-item="icon" className="h-4 w-4 mr-2" />
             <span data-shared-item="text">{copy.add}</span>
@@ -324,16 +314,15 @@ export default function RoutinesPage() {
         <RoutineStatsCard />
       </ScrollReveal>
 
-      <RoutinesList
-        routines={routines || []}
-        onEdit={handleEdit}
-        onDelete={handleDelete}
-        onView={handleView}
-        activeTransitionId={viewingRoutine?.id || editingRoutine?.id}
-      />
-
-
-
+      {error && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-popover p-4 text-popover-foreground">
+          <p role="alert" className="text-sm">{copy.error}</p>
+          <Button variant="outline" size="sm" disabled={isValidating} onClick={() => void mutate()}>{copy.retry}</Button>
+        </div>
+      )}
+      {(routines || !error) && (
+        <RoutinesList routines={routines ?? []} onEdit={handleEdit} onDelete={handleDelete} onView={handleView} />
+      )}
       <RoutineDialog
         open={dialogOpen}
         onClose={handleDialogClose}

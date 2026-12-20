@@ -1,29 +1,23 @@
 import { useState } from 'react'
-import { Routine, RoutineDay, RoutineExercise } from '@/types/routine'
+import type { Routine } from '@/types/routine'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Button } from '@/components/ui/button'
 import { Play, Clock, Activity, Dumbbell, Calendar, CheckCircle2 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { cn } from '@/lib/utils'
+import { useTranslation } from '@/lib/i18n'
+import { getDefaultRoutineDay, isTimedExercise } from './workout-day'
 
 interface RoutineDetailViewProps {
     routine: Routine
-    onStartWorkout: () => void
+    onStartWorkout: (dayId: string) => void
 }
 
 export function RoutineDetailView({ routine, onStartWorkout }: RoutineDetailViewProps) {
-    const [activeDayId, setActiveDayId] = useState<string>(() => {
-        if (!routine.days || routine.days.length === 0) return ''
-
-        const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-        const todayWeekday = days[new Date().getDay()]
-
-        const todayDay = routine.days.find(d => d.weekday?.toLowerCase() === todayWeekday)
-        return todayDay ? todayDay.id : routine.days[0].id
-    })
+    const { language } = useTranslation()
+    const es = language === 'es'
+    const [activeDayId, setActiveDayId] = useState(() => getDefaultRoutineDay(routine.days ?? [])?.id ?? '')
 
     // This state is initialized from the routine data
     const [dayWeekdays, setDayWeekdays] = useState<Record<string, string>>(() => {
@@ -59,17 +53,17 @@ export function RoutineDetailView({ routine, onStartWorkout }: RoutineDetailView
     }
 
     if (!routine.days || routine.days.length === 0) {
-        return <div className="p-4 text-center text-muted-foreground">No structured days found in this routine.</div>
+        return <div className="p-4 text-center text-muted-foreground">{es ? 'Esta rutina aún no tiene días de entrenamiento.' : 'This routine has no training days yet.'}</div>
     }
 
     const weekdays = [
-        { value: 'monday', label: 'Monday' },
-        { value: 'tuesday', label: 'Tuesday' },
-        { value: 'wednesday', label: 'Wednesday' },
-        { value: 'thursday', label: 'Thursday' },
-        { value: 'friday', label: 'Friday' },
-        { value: 'saturday', label: 'Saturday' },
-        { value: 'sunday', label: 'Sunday' },
+        { value: 'monday', label: es ? 'Lunes' : 'Monday' },
+        { value: 'tuesday', label: es ? 'Martes' : 'Tuesday' },
+        { value: 'wednesday', label: es ? 'Miércoles' : 'Wednesday' },
+        { value: 'thursday', label: es ? 'Jueves' : 'Thursday' },
+        { value: 'friday', label: es ? 'Viernes' : 'Friday' },
+        { value: 'saturday', label: es ? 'Sábado' : 'Saturday' },
+        { value: 'sunday', label: es ? 'Domingo' : 'Sunday' },
     ]
 
     return (
@@ -109,21 +103,22 @@ export function RoutineDetailView({ routine, onStartWorkout }: RoutineDetailView
                         )}
                     </div>
                 </div>
-                <Button size="lg" onClick={onStartWorkout} className="w-full sm:w-auto">
+                <Button size="lg" onClick={() => onStartWorkout(activeDayId)} className="w-full rounded-full bg-foreground text-background shadow-none hover:bg-foreground/90 sm:w-auto">
                     <Play className="h-4 w-4 mr-2" />
-                    Start Workout
+                    {es ? 'Iniciar entrenamiento' : 'Start workout'}
                 </Button>
             </div>
 
             {/* Days Tabs */}
-            <Tabs defaultValue={routine.days[0]?.id} className="w-full flex flex-col">
-                <div className="w-full overflow-x-auto mb-4 custom-scrollbar border-b">
-                    <TabsList className="flex w-max min-w-full justify-start bg-transparent rounded-none h-auto p-0 space-x-6 shrink-0">
+            <Tabs value={activeDayId} onValueChange={setActiveDayId} className="w-full flex flex-col">
+                <div className="mb-4 w-full overflow-x-auto rounded-2xl border border-border bg-muted/50 p-1 custom-scrollbar">
+                    <TabsList aria-label={es ? 'Días de entrenamiento' : 'Training days'} className="flex h-auto w-max min-w-full shrink-0 justify-start gap-1 rounded-xl bg-transparent p-0">
                         {routine.days.map((day) => (
                             <TabsTrigger
                                 key={day.id}
                                 value={day.id}
-                                className="data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary rounded-none px-0 py-2 text-muted-foreground data-[state=active]:text-foreground transition-none whitespace-nowrap shrink-0 flex-none"
+                                className="min-h-10 max-w-[18rem] shrink-0 flex-none truncate rounded-xl px-3 text-muted-foreground data-[state=active]:border-border data-[state=active]:bg-popover data-[state=active]:text-popover-foreground"
+                                title={day.name}
                             >
                                 {day.name}
                             </TabsTrigger>
@@ -144,15 +139,15 @@ export function RoutineDetailView({ routine, onStartWorkout }: RoutineDetailView
 
                             {/* Weekday Selector */}
                             <div className="flex flex-col gap-3 bg-muted/30 p-3 rounded-lg border sm:flex-row sm:items-center sm:justify-between">
-                                <span className="text-sm font-medium text-muted-foreground">Assigned Day:</span>
+                                <span className="text-sm font-medium text-muted-foreground">{es ? 'Día asignado' : 'Assigned day'}</span>
                                 <div className="flex w-full items-center gap-2 sm:w-auto">
                                     <Calendar className="h-4 w-4 text-muted-foreground" />
                                     <Select
                                         value={dayWeekdays[day.id] || ''}
                                         onValueChange={(val) => handleWeekdayChange(day.id, val)}
                                     >
-                                        <SelectTrigger className="h-9 w-full text-xs sm:w-[140px]">
-                                            <SelectValue placeholder="Select Day" />
+                                        <SelectTrigger aria-label={es ? 'Día asignado' : 'Assigned day'} className="h-9 w-full text-xs sm:w-[140px]">
+                                            <SelectValue placeholder={es ? 'Elegir día' : 'Select day'} />
                                         </SelectTrigger>
                                         <SelectContent>
                                             {weekdays.map(wd => (
@@ -169,10 +164,10 @@ export function RoutineDetailView({ routine, onStartWorkout }: RoutineDetailView
                                         {sectionName}
                                     </h3>
                                     <div className="grid gap-2 sm:grid-cols-1">
-                                        {exercises.map((exercise, index) => (
+                                        {exercises.map(exercise => (
                                             <Card
-                                                key={index}
-                                                className="!p-3 !md:p-4 !gap-2 !py-3 !rounded-2xl border-l-4 border-l-primary/20 hover:border-l-primary transition-colors bg-card/50 overflow-hidden"
+                                                key={exercise.id}
+                                                className="!gap-2 !rounded-2xl !p-3 !bg-popover text-popover-foreground overflow-hidden"
                                             >
                                                 <div className="flex flex-col gap-2">
                                                     <div className="flex flex-col items-start gap-2 sm:flex-row sm:justify-between sm:gap-3">
@@ -181,10 +176,10 @@ export function RoutineDetailView({ routine, onStartWorkout }: RoutineDetailView
                                                         </h4>
                                                         <div className="flex flex-wrap gap-1.5 sm:shrink-0 sm:justify-end">
                                                             <Badge variant="secondary" className="font-bold text-[10px] md:text-xs">
-                                                                {exercise.sets} Sets
+                                                                {exercise.sets} {es ? 'series' : 'sets'}
                                                             </Badge>
                                                             <Badge variant="secondary" className="font-bold text-[10px] md:text-xs">
-                                                                {exercise.reps} Reps
+                                                                {exercise.reps}{isTimedExercise(exercise.reps) ? '' : ' reps'}
                                                             </Badge>
                                                         </div>
                                                     </div>
@@ -219,7 +214,7 @@ export function RoutineDetailView({ routine, onStartWorkout }: RoutineDetailView
                     <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 sm:p-5 space-y-3 mb-12">
                         <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-medium pb-2 border-b border-amber-500/10">
                             <CheckCircle2 className="h-4 w-4" />
-                            <span>Checklist & Reminders</span>
+                            <span>{es ? 'Recordatorios' : 'Reminders'}</span>
                         </div>
                         <div className="space-y-2">
                             {routine.tasks.map((task, idx) => (
