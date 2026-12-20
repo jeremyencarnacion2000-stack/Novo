@@ -1,21 +1,21 @@
-import { useState } from 'react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Edit, Trash2, Clock, CalendarDays, Dumbbell, Activity, Play } from 'lucide-react'
 import { Routine } from '@/types/routine'
 import { cn } from '@/lib/utils'
+import { useTranslation } from '@/lib/i18n'
 
 interface RoutineCardProps {
     routine: Routine
     onEdit: (routine: Routine) => void
     onDelete: (id: string) => void
     onView: (routine: Routine) => void
-    isActiveTransition?: boolean
 }
 
-export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransition }: RoutineCardProps) {
-    const [isCardHovered, setIsCardHovered] = useState(false)
+export function RoutineCard({ routine, onEdit, onDelete, onView }: RoutineCardProps) {
+    const { language } = useTranslation()
+    const es = language === 'es'
     const isStructured = routine.days && routine.days.length > 0
 
     const handleViewClick = () => {
@@ -24,10 +24,8 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
 
     return (
         <Card
-            className="liquid-glass-hover transition-all hover:shadow-md cursor-pointer flex flex-col h-full"
+            className="flex h-full cursor-pointer flex-col gap-3 !rounded-3xl !border-border/75 !bg-popover/95 text-popover-foreground transition-colors hover:border-foreground/25"
             onClick={handleViewClick}
-            onMouseEnter={() => setIsCardHovered(true)}
-            onMouseLeave={() => setIsCardHovered(false)}
             data-flip-from={`routine-${routine.id}`}
         >
             <CardHeader className="pb-3">
@@ -40,8 +38,8 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
                             {routine.description}
                         </CardDescription>
                     </div>
-                    <Badge variant={routine.isActive ? 'default' : 'secondary'} className="shrink-0">
-                        {routine.isActive ? 'Active' : 'Inactive'}
+                    <Badge variant="outline" className={cn('shrink-0 rounded-full', routine.isActive && 'border-primary/40 bg-primary/10 text-foreground')}>
+                        {routine.isActive ? (es ? 'Activa' : 'Active') : (es ? 'Inactiva' : 'Inactive')}
                     </Badge>
                 </div>
             </CardHeader>
@@ -75,16 +73,14 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
 
                     {routine.objective && (
                         <p className="text-xs text-muted-foreground italic">
-                            Goal: {routine.objective}
+                            {es ? 'Objetivo' : 'Goal'} · {routine.objective}
                         </p>
                     )}
 
                     {/* Structured Content Preview */}
                     {isStructured ? (
                         <div className="space-y-3">
-                            <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest border-b border-border/50 pb-1">
-                                Schedule Preview
-                            </div>
+                            <p className="text-xs font-semibold text-muted-foreground">{es ? 'Plan de entrenamiento' : 'Training plan'}</p>
                             <div className="grid gap-2">
                                 {routine.days!.slice(0, 3).map((day) => {
                                     const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
@@ -93,36 +89,36 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
 
                                     return (
                                         <div key={day.id} className={cn(
-                                            "group relative overflow-hidden rounded-lg border transition-all",
+                                            "relative overflow-hidden rounded-xl border",
                                             isToday
-                                                ? "bg-primary/10 border-primary/50 shadow-[0_0_15px_rgba(var(--primary),0.1)] scale-[1.02]"
-                                                : "bg-secondary/20 border-border/50 hover:border-primary/30"
+                                                ? "border-primary/40 bg-primary/8"
+                                                : "border-border/70 bg-muted/35"
                                         )}>
                                             <div className={cn(
-                                                "px-3 py-2 flex items-center justify-between",
-                                                isToday ? "bg-primary/20" : "bg-secondary/30"
+                                                "flex items-start justify-between gap-2 px-3 py-2",
+                                                isToday ? "bg-primary/10" : "bg-muted/65"
                                             )}>
                                                 <div data-testid="routine-day-header" className="flex min-w-0 items-center gap-2">
                                                     <span className="min-w-0 font-semibold text-sm truncate" title={day.name}>{day.name}</span>
                                                     {isToday && (
-                                                        <Badge className="h-4 px-1 text-[8px] uppercase bg-primary text-primary-foreground border-0">Today</Badge>
+                                                        <Badge variant="outline" className="h-5 shrink-0 rounded-full px-1.5 text-[10px] text-foreground">{es ? 'Hoy' : 'Today'}</Badge>
                                                     )}
                                                 </div>
-                                                <Badge variant="outline" className="text-[10px] h-5 px-1.5 bg-background/50 border-0">
-                                                    {day.exercises.length} Exercises
+                                                <Badge variant="outline" className="h-5 shrink-0 rounded-full border-border/70 bg-background px-1.5 text-[10px]">
+                                                    {day.exercises.length} {es ? (day.exercises.length === 1 ? 'ejercicio' : 'ejercicios') : (day.exercises.length === 1 ? 'exercise' : 'exercises')}
                                                 </Badge>
                                             </div>
                                             <div className="px-3 py-2 space-y-1">
-                                                {day.exercises.slice(0, 2).map((ex, i) => (
-                                                    <div key={i} className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                                                {day.exercises.slice(0, 2).map(ex => (
+                                                    <div key={ex.id} className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
                                                         <div className={cn("h-1 w-1 rounded-full", isToday ? "bg-primary" : "bg-primary/50")} />
                                                         <span data-testid="routine-exercise-preview" className="min-w-0 flex-1 truncate">{ex.name}</span>
-                                                        <span data-testid="routine-exercise-preview-meta" className="ml-auto shrink-0 whitespace-nowrap font-mono text-[10px] tabular-nums opacity-70">{ex.sets}x{ex.reps}</span>
+                                                        <span data-testid="routine-exercise-preview-meta" className="ml-auto max-w-[42%] shrink-0 truncate text-[11px] tabular-nums">{ex.sets} × {ex.reps}</span>
                                                     </div>
                                                 ))}
                                                 {day.exercises.length > 2 && (
-                                                    <div className="text-[10px] text-muted-foreground/50 pl-3">
-                                                        +{day.exercises.length - 2} more...
+                                                    <div className="pl-3 text-[11px] text-muted-foreground">
+                                                        +{day.exercises.length - 2} {es ? 'más' : 'more'}
                                                     </div>
                                                 )}
                                             </div>
@@ -131,7 +127,7 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
                                 })}
                                 {routine.days!.length > 3 && (
                                     <div className="text-xs text-center text-muted-foreground pt-1 font-medium">
-                                        +{routine.days!.length - 3} more days
+                                        +{routine.days!.length - 3} {es ? 'días' : 'days'}
                                     </div>
                                 )}
                             </div>
@@ -140,7 +136,7 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
                         /* Legacy Task List */
                         <div className="space-y-2">
                             <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                                Tasks
+                                {es ? 'Tareas' : 'Tasks'}
                             </div>
                             {routine.tasks.slice(0, 3).map((task) => (
                                 <div key={task.id} className="flex items-center gap-2 text-sm">
@@ -156,7 +152,7 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
             </CardContent>
             <CardFooter className="pt-0 gap-2">
                 <Button
-                    className="flex-1"
+                    className="flex-1 rounded-full bg-foreground text-background shadow-none hover:bg-foreground/90"
                     variant="default"
                     onClick={(e) => {
                         e.stopPropagation()
@@ -164,11 +160,13 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
                     }}
                 >
                     <Play className="h-3 w-3 mr-2" />
-                    Start
+                    {es ? 'Ver rutina' : 'View routine'}
                 </Button>
                 <Button
                     variant="outline"
                     size="icon"
+                    aria-label={es ? 'Editar rutina' : 'Edit routine'}
+                    className="rounded-full shadow-none"
                     onClick={(e) => {
                         e.stopPropagation()
                         onEdit(routine)
@@ -179,6 +177,8 @@ export function RoutineCard({ routine, onEdit, onDelete, onView, isActiveTransit
                 <Button
                     variant="outline"
                     size="icon"
+                    aria-label={es ? 'Eliminar rutina' : 'Delete routine'}
+                    className="rounded-full shadow-none"
                     onClick={(e) => {
                         e.stopPropagation()
                         onDelete(routine.id)
