@@ -4,6 +4,12 @@ import { CalendarCheck, Flame, ListChecks } from 'lucide-react'
 import { useRoutineStats } from '@/hooks/use-swr'
 import { useTranslation } from '@/lib/i18n'
 
+const metricMaterial = {
+    background: 'color-mix(in srgb, var(--popover) 72%, var(--novo-context-background))',
+    backdropFilter: 'var(--novo-context-backdrop-filter)',
+    WebkitBackdropFilter: 'var(--novo-context-backdrop-filter)',
+}
+
 export function RoutineStatsCard() {
     const { data, isLoading } = useRoutineStats()
     const { language } = useTranslation()
@@ -36,7 +42,7 @@ export function RoutineStatsCard() {
             </h2>
             <dl className="grid grid-cols-3 gap-2 sm:gap-3">
                 {metrics.map(({ label, value, icon: Icon }) => (
-                    <div key={label} className={surface}>
+                    <div key={label} className={surface} style={metricMaterial}>
                         <dt className="flex items-center gap-1.5 text-xs font-medium leading-snug text-muted-foreground">
                             <Icon aria-hidden className="hidden size-4 shrink-0 sm:block" />
                             <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
