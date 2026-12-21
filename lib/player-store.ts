@@ -54,6 +54,7 @@ export interface PlayerState {
   volume: number;
   isOpen: boolean;
   progress: number; // Current position in milliseconds
+  seekRequest: { trackId: string; position: number } | null;
   isReady: boolean; // Whether the YouTube IFrame SDK is ready
   isShuffle: boolean; // Shuffle mode
   repeatMode: 'off' | 'track' | 'playlist'; // Repeat mode
@@ -66,13 +67,13 @@ export interface PlayerState {
 }
 
 export interface PlayerActions {
-  playTrack: (track: CurrentTrack) => Promise<void>;
-  playPlaylist: (playlist: Playlist, startIndex?: number) => void;
+  playTrack: (track: CurrentTrack, options?: { keepQueue?: boolean }) => Promise<void>;
+  playPlaylist: (playlist: Playlist, startIndex?: number, options?: { keepQueue?: boolean }) => void;
   togglePlayPause: () => Promise<void>;
   nextTrack: () => Promise<void>; 
   previousTrack: () => Promise<void>;
   setVolume: (volume: number) => void;
-  setProgress: (progress: number) => void;
+  setProgress: (progress: number, duration?: number) => void;
   seekTo: (position: number) => void;
   toggleShuffle: () => void;
   toggleRepeat: () => void;
@@ -101,6 +102,7 @@ const initialState: PlayerState = {
   volume: 0.5,
   isOpen: false,
   progress: 0,
+  seekRequest: null,
   isReady: false,
   isShuffle: false,
   repeatMode: 'off',
@@ -133,8 +135,9 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
       return {
         ...initialState,
 
-        playTrack: async (track: CurrentTrack) => {
+        playTrack: async (track, options) => {
           const state = get()
+          const queue = options?.keepQueue ? state.queue : []
           set({
             currentTrack: track,
             currentPlaylist: null,
@@ -142,7 +145,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
             isPlaying: true,
             isOpen: true,
             progress: 0,
-            queue: [],
+            queue,
             recommendations: []
           })
 
@@ -155,7 +158,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
                 isPlaying: true,
                 isOpen: true,
                 progress: 0,
-                queue: [],
+                queue,
                 recommendations: []
               }
             })
@@ -177,8 +180,9 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
           }).catch(e => console.error("Status sync failed", e))
         },
 
-        playPlaylist: (playlist: Playlist, startIndex: number = 0) => {
+        playPlaylist: (playlist, startIndex = 0, options) => {
           const track = playlist.tracks[startIndex] || null
+          const queue = options?.keepQueue ? get().queue : []
           set({
             currentPlaylist: playlist,
             currentTrack: track,
@@ -186,7 +190,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
             isPlaying: true,
             isOpen: true,
             progress: 0,
-            queue: [],
+            queue,
             recommendations: []
           })
 
@@ -200,7 +204,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
                 isPlaying: true,
                 isOpen: true,
                 progress: 0,
-                queue: [],
+                queue,
                 recommendations: []
               }
             })
@@ -224,6 +228,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
               progress: 0,
               isPlaying: true
             })
+            if (nextInQueue.id === state.currentTrack?.id) get().seekTo(0)
             return
           }
 
@@ -340,7 +345,7 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
         previousTrack: async () => {
           const state = get()
           if (state.progress > 5000) {
-            set({ progress: 0 })
+            state.seekTo(0)
             return
           }
 
@@ -378,8 +383,18 @@ export const usePlayerStore = create<PlayerState & PlayerActions>()(
         },
 
         setVolume: (volume: number) => set({ volume }),
-        setProgress: (progress: number) => set({ progress }),
-        seekTo: (position: number) => set({ progress: position }),
+        setProgress: (progress, duration) => set(({ currentTrack }) => {
+          if (currentTrack && duration && duration !== currentTrack.duration_ms) {
+            return { progress, currentTrack: { ...currentTrack, duration_ms: duration } }
+          }
+          return { progress }
+        }),
+        seekTo: (position) => {
+          const track = get().currentTrack
+          if (!track || !Number.isFinite(position)) return
+          const target = Math.max(0, Math.min(position, track.duration_ms || Infinity))
+          set({ progress: target, seekRequest: { trackId: track.id, position: target } })
+        },
         toggleShuffle: () => set((s) => ({ isShuffle: !s.isShuffle })),
         toggleRepeat: () => set((s) => {
           const modes: Array<'off' | 'playlist' | 'track'> = ['off', 'playlist', 'track']

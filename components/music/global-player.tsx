@@ -28,15 +28,17 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
   const setProgress = usePlayerStore((state) => state.setProgress)
   const setReady = usePlayerStore((state) => state.setReady)
   const isReady = usePlayerStore((state) => state.isReady)
+  const seekRequest = usePlayerStore((state) => state.seekRequest)
 
   const { toast } = useToast()
 
   // Refs to prevent redundant triggers
-  const lastProcessedTrackId = useRef<string | null>(null)
+  const requestedTrackId = useRef<string | null>(null)
+  const endedTrackId = useRef<string | null>(null)
   const syncIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const syncVisibilityHandlerRef = useRef<(() => void) | null>(null)
   const consecutiveErrors = useRef<number>(0)
-  const historyIntentRef = useRef<{ trackId: string; key: string } | null>(null)
+  const recordedTrackId = useRef<string | null>(null)
 
   // ─── Mobile detection (pointer coarse = touch device) ────────────────────
   // On mobile, we NEVER auto-load the YouTube script reactively.
@@ -80,8 +82,12 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
     const tag = document.createElement('script')
     tag.src = 'https://www.youtube.com/iframe_api'
     tag.async = true
-    const firstScriptTag = document.getElementsByTagName('script')[0]
-    firstScriptTag.parentNode?.insertBefore(tag, firstScriptTag)
+    tag.onerror = () => {
+      apiLoadedRef.current = false
+      tag.remove()
+      toast({ title: 'No se pudo cargar el reproductor', description: 'Vuelve a pulsar Reproducir para reintentar.', variant: 'destructive' })
+    }
+    document.head.appendChild(tag)
   }
 
   // ─── 1. Deferred initialization: strictly event-driven ────────────────────
@@ -120,9 +126,8 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
   }, [currentTrack?.id])
 
   function onPlayerReady(event: any) {
-    console.log('YouTube Player Ready')
     setReady(true)
-    event.target.setVolume(volume * 100)
+    event.target.setVolume(usePlayerStore.getState().volume * 100)
     
     // Start syncing progress
     startProgressSync()
@@ -131,8 +136,14 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
   function startProgressSync() {
     stopProgressSync()
     const tick = () => {
-      const currentTime = playerRef.current?.getCurrentTime?.()
-      if (currentTime > 0) setProgress(Math.floor(currentTime * 1000))
+      const player = playerRef.current
+      const track = usePlayerStore.getState().currentTrack
+      if (!track || player?.getVideoData?.()?.video_id !== track.id) return
+      const currentTime = player.getCurrentTime?.()
+      const duration = player.getDuration?.()
+      if (Number.isFinite(currentTime) && currentTime >= 0) {
+        setProgress(Math.round(currentTime * 1000), Number.isFinite(duration) && duration > 0 ? Math.round(duration * 1000) : undefined)
+      }
     }
     const startInterval = () => {
       if (document.visibilityState === 'hidden' || syncIntervalRef.current) return
@@ -159,31 +170,37 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
   }
 
   function onPlayerStateChange(event: any) {
-    const YT_STATE_PLAYING = 1
-    const YT_STATE_PAUSED = 2
-    const YT_STATE_ENDED = 0
+    const state = usePlayerStore.getState()
+    const track = state.currentTrack
+    if (!track || event.target.getVideoData?.()?.video_id !== track.id) return
 
-    if (event.data === YT_STATE_ENDED) {
-       console.log('GlobalPlayer: Track ended natively in YT player.')
-       const state = usePlayerStore.getState()
-       
-       if (state.currentTrack && state.currentTrack.id !== lastProcessedTrackId.current) {
-         lastProcessedTrackId.current = state.currentTrack.id
-         
-         // Notify user
-         toast({
-           title: "Autoplay",
-           description: `Playing next...`,
-           duration: 3000,
-         });
-
-         nextTrack()
-       }
+    if (event.data === 1) {
+      consecutiveErrors.current = 0
+      endedTrackId.current = null
+      startProgressSync()
+      if (recordedTrackId.current !== track.id) {
+        recordedTrackId.current = track.id
+        fetch('/api/music/history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': createClientIdempotencyKey() },
+          body: JSON.stringify({ trackId: track.id, title: track.name, artist: track.artist, artistId: track.artistId || '', thumbnail: track.image }),
+        }).catch(() => console.warn('[music/history] could not save playback'))
+      }
+    } else if (event.data === 0 && endedTrackId.current !== track.id) {
+      endedTrackId.current = track.id
+      if (state.repeatMode === 'track' && state.isPlaying) {
+        state.seekTo(0)
+        event.target.playVideo?.()
+      } else if (state.isPlaying) {
+        void nextTrack()
+      }
     }
   }
 
   function onPlayerError(event: any) {
-    console.error('YouTube Player Error:', event.data)
+    const state = usePlayerStore.getState()
+    const videoId = event.target.getVideoData?.()?.video_id
+    if (!state.currentTrack || (videoId && videoId !== state.currentTrack.id)) return
     consecutiveErrors.current += 1
     
     if (consecutiveErrors.current >= 3) {
@@ -192,14 +209,14 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
         description: "Demasiados errores de reproducción consecutivos. Se detuvo para evitar bucles.",
         variant: "destructive"
       })
-      usePlayerStore.getState().togglePlayPause() // Stop playing
+      if (state.isPlaying) void state.togglePlayPause()
       consecutiveErrors.current = 0
       return
     }
 
     toast({
-        title: "Playback Error",
-        description: "This track could not be played. Skipping to next.",
+        title: "Pista no disponible",
+        description: "El reproductor intentará continuar con la siguiente pista.",
         variant: "destructive"
     })
     nextTrack()
@@ -223,45 +240,18 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
             // Method might be unavailable early in hydration
         }
         
-        // If the video ID changed, we need to load the new video
-        if (currentTrack.id !== currentlyLoadedVideoId) {
-            console.log(`GlobalPlayer: Loading new video ID: ${currentTrack.id}`)
-            consecutiveErrors.current = 0 // Reset error count when starting a new track
-            if (typeof playerRef.current.loadVideoById === 'function') {
-                playerRef.current.loadVideoById(currentTrack.id)
-            }
-            lastProcessedTrackId.current = null // Reset block
-            
-            // We don't need to manually call playVideo if loadVideoById is used 
-            // but we'll ensure the state is synced
+        if (currentTrack.id !== requestedTrackId.current) {
+            requestedTrackId.current = currentTrack.id
+            recordedTrackId.current = null
+            endedTrackId.current = null
+            playerRef.current.loadVideoById(currentTrack.id)
             if (!isPlaying) {
               playerRef.current.pauseVideo();
             }
-
-            // Persistence: record one history intent per loaded track. The
-            // key protects against Strict Mode/effect replays and a transport
-            // retry after the database commit.
-            const historyIntent = historyIntentRef.current?.trackId === currentTrack.id
-              ? historyIntentRef.current
-              : { trackId: currentTrack.id, key: createClientIdempotencyKey() }
-            historyIntentRef.current = historyIntent
-            fetch('/api/music/history', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'Idempotency-Key': historyIntent.key },
-              body: JSON.stringify({
-                trackId: currentTrack.id,
-                title: currentTrack.name,
-                artist: currentTrack.artist,
-                artistId: currentTrack.artistId || '',
-                thumbnail: currentTrack.image,
-              })
-            }).catch(err => console.error('Failed to record history:', err));
-        } else {
+        } else if (currentTrack.id === currentlyLoadedVideoId) {
             // Video is already loaded, handle play/pause sync
             const playerState = playerRef.current.getPlayerState?.();
             const YT_PLAYING = 1;
-            const YT_PAUSED = 2;
-
             if (isPlaying && playerState !== YT_PLAYING) {
                 playerRef.current.playVideo?.();
                 startProgressSync()
@@ -271,6 +261,7 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
             }
         }
     } else {
+        requestedTrackId.current = null
         if (typeof playerRef.current.stopVideo === 'function') {
             playerRef.current.stopVideo()
         }
@@ -286,8 +277,13 @@ export function GlobalPlayer({ children, initialLoadRequested = false }: GlobalP
     }
   }, [volume, isReady])
 
-  // 4. Seek Control (TODO: Need a separate signal in Zustand if we want explicit seeking vs polling progress)
-  // For now, seeking is handled by updating progress in the store. We'd need an event channel to tell this component "Seek now".
+  useEffect(() => {
+    const player = playerRef.current
+    if (isReady && seekRequest && player?.getVideoData?.()?.video_id === seekRequest.trackId &&
+      usePlayerStore.getState().currentTrack?.id === seekRequest.trackId) {
+      player.seekTo?.(seekRequest.position / 1000, true)
+    }
+  }, [isReady, seekRequest])
 
   return (
     <>
