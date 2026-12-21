@@ -266,7 +266,7 @@ describe("landing identity and motion", () => {
   it("pins the hero and reveals the headline word-by-word as the user scrolls", () => {
     const source = landingSource();
 
-    expect(source).toContain("function HeroSection");
+    expect(source).toContain("function OpeningScene");
     expect(source).toContain("const HERO_HEADLINE");
     expect(source).toContain("function HeroWord");
   });
@@ -274,23 +274,23 @@ describe("landing identity and motion", () => {
   it("uses independently cut composited planes and keeps a reduced-motion fallback", () => {
     const source = landingSource();
     const parallax = parallaxSource();
+    const camera = fs.readFileSync(path.join(process.cwd(), "components", "landing", "opening-scene-motion.ts"), "utf8");
+    const scene = fs.readFileSync(path.join(process.cwd(), "app", "landing", "opening-scene.module.css"), "utf8");
 
     expect(source).toContain("LandingHeroParallax");
     expect(source).toContain("const sceneLayers: HeroSceneLayer[] = [");
-    expect(source).toContain("function useSceneScrollProgress");
-    expect(source).toContain(
-      'container.addEventListener("scroll", scheduleUpdate',
-    );
-    expect(source).toContain(
-      'window.addEventListener("scroll", scheduleUpdate',
-    );
-    expect(source).toContain("requestAnimationFrame(updateWhileVisible)");
-    expect(source).toContain("const progress = scrollYProgress");
+    expect(source).toContain("useOpeningSceneMotion");
+    expect(camera).toContain('scroll.addEventListener("scroll", schedule');
+    expect(camera).toContain('window.addEventListener("scroll", schedule');
+    expect(camera).toContain("ResizeObserver(schedule)");
+    expect(source).toContain("useReducedMotion() === true");
     expect(source).toContain("fixed inset-x-0 top-0 z-50");
-    expect(source).toContain("h-[166dvh] lg:h-[184dvh]");
+    expect(scene).toMatch(/\.viewport\s*\{[^}]*position: sticky/s);
+    expect(scene).toMatch(/\.terrain\s*\{[^}]*mask-image:/s);
+    expect(scene).toContain("@media (prefers-reduced-motion: reduce)");
     expect(parallax).toContain("layers.map((layer)");
     expect(parallax).toContain("landing-hero-parallax-${layer.id}");
-    expect(parallax).toContain("landing-hero-parallax-narrative");
+    expect(source).toContain("landing-hero-parallax-narrative");
     for (const layer of [
       "atmosphere",
       "sun",
@@ -324,15 +324,9 @@ describe("landing identity and motion", () => {
     expect(
       source.match(/object-cover object-center/g)?.length,
     ).toBeGreaterThanOrEqual(9);
-    expect(source).toContain(
-      'const atmosphereY = useTransform(progress, [0, 1], ["-2%", "-8%"])',
-    );
-    expect(source).toContain(
-      'const woodlandY = useTransform(progress, [0, 1], ["12%", "-56%"])',
-    );
-    expect(source).toContain(
-      'const leafLeftY = useTransform(progress, [0, 1], ["18%", "-88%"])',
-    );
+    expect(source).toMatch(/const atmosphereY = useTransform\(progress/);
+    expect(source).toMatch(/const woodlandY = useTransform\(progress/);
+    expect(source).toMatch(/const leafLeftY = useTransform\(progress/);
     expect(source).not.toContain('id: "leaf-right"');
     expect(source).not.toContain("foreground={<LandingTwinField");
   });
@@ -343,9 +337,11 @@ describe("landing identity and motion", () => {
 
     expect(source).toContain("function AssemblyNarrativeSection");
     expect(source).toContain('placement="assembly"');
+    expect(source).toContain('placement="scene"');
+    expect(source).toContain("reduceMotion && <HeroTwinCutout");
     expect(source).toContain("HeroTwinCutout");
     expect(cutout).toContain('data-testid="landing-hero-twin-cutout"');
-    expect(cutout).toContain("reduceMotion ? undefined");
+    expect(cutout).toContain("reduceMotion || isScene ? undefined");
     expect(cutout).toContain('const isAssembly = placement === "assembly"');
     expect(cutout).toMatch(/isAssembly\s*\?\s*\["13%", "2%", "-3%"\]/);
     expect(cutout).toMatch(/isAssembly\s*\?\s*\["29%", "4%", "-9%"\]/);
@@ -389,7 +385,7 @@ describe("landing identity and motion", () => {
     expect(path).toContain('data-testid="landing-closing-twin-path"');
     expect(path).toContain("const pathLength = useTransform");
     expect(path).toContain("strokeDasharray");
-    expect(cutout).toContain('placement?: "hero" | "assembly" | "final"');
+    expect(cutout).toContain('placement?: "hero" | "assembly" | "final" | "scene"');
   });
 
   it("moves concrete sources into phase two after the semantic hero scene", () => {

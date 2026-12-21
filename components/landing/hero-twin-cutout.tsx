@@ -6,7 +6,7 @@ import { motion, useTransform, type MotionValue } from "framer-motion";
 type HeroTwinCutoutProps = {
   progress: MotionValue<number>;
   reduceMotion: boolean | null;
-  placement?: "hero" | "assembly" | "final";
+  placement?: "hero" | "assembly" | "final" | "scene";
 };
 
 /**
@@ -22,6 +22,7 @@ export function HeroTwinCutout({
 }: HeroTwinCutoutProps) {
   const isAssembly = placement === "assembly";
   const isFinal = placement === "final";
+  const isScene = placement === "scene";
   // The same object has two adjacent scroll stages: it settles in the hero,
   // then the following chapter receives it from below before it resolves into
   // its smaller, inspectable position. This avoids a repeated illustration.
@@ -63,13 +64,15 @@ export function HeroTwinCutout({
       data-testid="landing-hero-twin-cutout"
       aria-hidden="true"
       className={
-        placement === "assembly"
+        isScene
+          ? "relative w-full origin-center select-none"
+          : placement === "assembly"
           ? "absolute right-[3%] top-[10%] z-[5] hidden w-[min(34vw,31rem)] min-w-[20rem] origin-center select-none lg:block"
           : placement === "final"
             ? "absolute right-[3%] top-[9%] z-[5] hidden w-[min(31vw,28rem)] min-w-[18rem] origin-center select-none lg:block"
             : "absolute right-[-3.5rem] top-[19%] z-[5] hidden w-[min(31vw,29rem)] min-w-[19rem] origin-center select-none lg:block xl:right-[1%]"
       }
-      style={reduceMotion ? undefined : { x, y, scale, opacity }}
+      style={reduceMotion || isScene ? undefined : { x, y, scale, opacity }}
     >
       <motion.div
         className="relative aspect-square [perspective:1200px]"

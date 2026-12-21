@@ -51,6 +51,8 @@ import {
   PageTransitionProvider,
   usePageTransition,
 } from "@/components/landing/page-transition-overlay";
+import { useOpeningSceneMotion } from "@/components/landing/opening-scene-motion";
+import sceneStyles from "./opening-scene.module.css";
 import currentProductCapture from "../../docs/release/evidence/current-cognitive-product-desktop.png";
 import currentMobileCapture from "../../docs/audit-evidence/visual-restoration-final/02-dashboard-mobile.png";
 
@@ -1690,7 +1692,7 @@ function HeroWord({
   heroReady: boolean;
   isLast: boolean;
 }) {
-  const reduceMotion = useLandingReducedMotion();
+  const reduceMotion = useReducedMotion();
   return (
     <motion.span
       className="inline-block overflow-hidden align-[-0.08em]"
@@ -1716,96 +1718,7 @@ function HeroWord({
   );
 }
 
-function useSceneScrollProgress(
-  targetRef: RefObject<HTMLElement | null>,
-  scrollContainer: RefObject<HTMLDivElement | null>,
-) {
-  const progress = useMotionValue(0);
-
-  useEffect(() => {
-    const target = targetRef.current;
-    const container = scrollContainer.current;
-    if (!target || !container) return;
-
-    let scheduledFrame = 0;
-    let loopFrame = 0;
-    let sceneVisible = true;
-    const update = () => {
-      const containerRect = container.getBoundingClientRect();
-      // Lenis normally scrolls the landing wrapper. The document fallback keeps
-      // the scene alive when a desktop browser delegates wheel scroll to its
-      // page scroller instead of the nested landing wrapper.
-      const documentScroll =
-        document.scrollingElement?.scrollTop ?? window.scrollY;
-      const usesDocumentScroll = documentScroll > container.scrollTop;
-      const currentScroll = usesDocumentScroll
-        ? documentScroll
-        : container.scrollTop;
-      const targetTop = usesDocumentScroll
-        ? target.getBoundingClientRect().top + documentScroll
-        : target.getBoundingClientRect().top -
-          containerRect.top +
-          container.scrollTop;
-      const travel = Math.max(1, target.offsetHeight - container.clientHeight);
-      progress.set(
-        Math.min(1, Math.max(0, (currentScroll - targetTop) / travel)),
-      );
-    };
-    const scheduleUpdate = () => {
-      cancelAnimationFrame(scheduledFrame);
-      scheduledFrame = requestAnimationFrame(update);
-    };
-    const updateWhileVisible = () => {
-      if (!sceneVisible) {
-        loopFrame = 0;
-        return;
-      }
-      update();
-      loopFrame = requestAnimationFrame(updateWhileVisible);
-    };
-    const startVisibleLoop = () => {
-      if (sceneVisible && loopFrame === 0) {
-        loopFrame = requestAnimationFrame(updateWhileVisible);
-      }
-    };
-
-    scheduleUpdate();
-    startVisibleLoop();
-    container.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate);
-    const observer = new ResizeObserver(scheduleUpdate);
-    const visibilityObserver = new IntersectionObserver(
-      ([entry]) => {
-        sceneVisible = entry.isIntersecting;
-        if (sceneVisible) {
-          scheduleUpdate();
-          startVisibleLoop();
-        } else if (loopFrame) {
-          cancelAnimationFrame(loopFrame);
-          loopFrame = 0;
-        }
-      },
-      { root: container },
-    );
-    observer.observe(target);
-    observer.observe(container);
-    visibilityObserver.observe(target);
-    return () => {
-      cancelAnimationFrame(scheduledFrame);
-      cancelAnimationFrame(loopFrame);
-      observer.disconnect();
-      visibilityObserver.disconnect();
-      container.removeEventListener("scroll", scheduleUpdate);
-      window.removeEventListener("scroll", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
-    };
-  }, [progress, scrollContainer, targetRef]);
-
-  return progress;
-}
-
-function HeroSection({
+function OpeningScene({
   scrollContainer,
   copy,
   locale,
@@ -1816,282 +1729,217 @@ function HeroSection({
   locale: LandingLocale;
   heroReady: boolean;
 }) {
-  const pinRef = useRef<HTMLDivElement>(null);
-  const reduceMotion = useLandingReducedMotion();
-  const scrollYProgress = useSceneScrollProgress(pinRef, scrollContainer);
-  // Lenis already supplies eased physical scrolling. Keeping this value direct
-  // lets desktop wheel movement update every plane in the same rendered frame.
-  const progress = scrollYProgress;
-  // Independently cut image planes form the scene. On scroll every layer travels
-  // upward in the same camera direction; distance controls travel, so the close
-  // planes pass the furthest planes rather than moving as one flat wallpaper.
-  const atmosphereY = useTransform(progress, [0, 1], ["-2%", "-8%"]);
-  const atmosphereScale = useTransform(progress, [0, 1], [1.015, 1.06]);
-  const sunY = useTransform(progress, [0, 1], ["0%", "-12%"]);
-  const cloudsY = useTransform(progress, [0, 1], ["2%", "-18%"]);
-  const cloudsX = useTransform(progress, [0, 1], ["-1%", "2%"]);
-  const mountainsY = useTransform(progress, [0, 1], ["4%", "-26%"]);
-  const pinesY = useTransform(progress, [0, 1], ["6%", "-34%"]);
-  const ridgeY = useTransform(progress, [0, 1], ["9%", "-45%"]);
-  const woodlandY = useTransform(progress, [0, 1], ["12%", "-56%"]);
-  const woodlandScale = useTransform(progress, [0, 1], [1.01, 1.12]);
-  const leftY = useTransform(progress, [0, 1], ["14%", "-68%"]);
-  const leftX = useTransform(progress, [0, 1], ["-2%", "5%"]);
-  const rightY = useTransform(progress, [0, 1], ["15%", "-74%"]);
-  const rightX = useTransform(progress, [0, 1], ["2%", "-5%"]);
-  const leafLeftY = useTransform(progress, [0, 1], ["18%", "-88%"]);
-  const leafLeftX = useTransform(progress, [0, 1], ["-4%", "7%"]);
-  const copyY = useTransform(progress, [0, 1], [0, -18]);
+  const sceneRef = useRef<HTMLDivElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const introRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const twinRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion() === true;
+  const { progress, introProgress, signalsProgress, twinX, twinY, twinScale } =
+    useOpeningSceneMotion(sceneRef, viewportRef, introRef, frameRef, twinRef, scrollContainer, reduceMotion);
+
+  const atmosphereY = useTransform(progress, [0, 1], ["0%", "-3%"]);
+  const sunY = useTransform(progress, [0, 1], ["0%", "-7%"]);
+  const cloudsY = useTransform(progress, [0, 1], ["1%", "-12%"]);
+  const cloudsX = useTransform(progress, [0, 1], ["0%", "2%"]);
+  const mountainsY = useTransform(progress, [0, 1], ["2%", "-8%"]);
+  const pinesY = useTransform(progress, [0, 1], ["3%", "-11%"]);
+  const ridgeY = useTransform(progress, [0, 1], ["4%", "-15%"]);
+  const woodlandY = useTransform(progress, [0, 1], ["5%", "-37%"]);
+  const leftY = useTransform(progress, [0, 1], ["8%", "-27%"]);
+  const leftX = useTransform(progress, [0, 1], ["0%", "-8%"]);
+  const rightY = useTransform(progress, [0, 1], ["9%", "-30%"]);
+  const rightX = useTransform(progress, [0, 1], ["0%", "9%"]);
+  const leafLeftY = useTransform(progress, [0, 1], ["12%", "-30%"]);
+  const leafLeftX = useTransform(progress, [0, 1], ["-7%", "-49%"]);
+  const copyY = useTransform(introProgress, [0, 1], [0, -18]);
+  const lowerVeil = useTransform(progress, [0, 0.58, 0.86, 1], [0.08, 0.12, 0.35, 1]);
+  const mobileTwinLift = useTransform(progress, [0, 0.46, 0.87, 1], ["0dvh", "0dvh", "-43dvh", "-43dvh"]);
+  const mobileTwinStyle = { "--opening-mobile-lift": mobileTwinLift };
+
   const sceneLayers: HeroSceneLayer[] = [
     {
       id: "atmosphere",
-      className: "inset-0 -z-30 overflow-hidden opacity-90",
-      style: { y: atmosphereY, scale: atmosphereScale },
+      className: sceneStyles.atmosphere,
+      style: { y: atmosphereY },
       content: (
-        <Image
-          src="/landing/novo-hero-atmosphere-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          priority
-          className="object-cover object-center"
-        />
+        <Image src="/landing/novo-hero-atmosphere-v1.webp" alt="" fill sizes="100vw" priority className="object-cover object-center" />
       ),
     },
     {
       id: "sun",
-      className: "inset-0 -z-20 overflow-hidden",
+      className: "inset-0",
       style: { y: sunY },
-      content: (
-        <div className="absolute left-[54%] top-[8%] size-[28rem] rounded-full bg-[#DDF1AC]/40 blur-3xl" />
-      ),
+      content: <div className="absolute left-[54%] top-[8%] size-[28rem] rounded-full bg-[#DDF1AC]/35 blur-3xl" />,
     },
     {
       id: "clouds",
-      className: "inset-0 -z-20 overflow-hidden opacity-80",
+      className: sceneStyles.clouds,
       style: { y: cloudsY, x: cloudsX },
-      content: (
-        <Image
-          src="/landing/novo-hero-clouds-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      content: <Image src="/landing/novo-hero-clouds-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "mountains",
-      className: "inset-0 -z-20 overflow-hidden",
+      className: sceneStyles.terrain,
       style: { y: mountainsY },
-      content: (
-        <Image
-          src="/landing/novo-hero-mountains-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      content: <Image src="/landing/novo-hero-mountains-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "pines",
-      className: "inset-0 -z-10 overflow-hidden opacity-80",
+      className: `${sceneStyles.terrain} ${sceneStyles.pines}`,
       style: { y: pinesY },
-      content: (
-        <Image
-          src="/landing/novo-hero-pines-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      content: <Image src="/landing/novo-hero-pines-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "ridge",
-      className: "inset-0 -z-10 overflow-hidden",
+      className: `${sceneStyles.terrain} ${sceneStyles.ridge}`,
       style: { y: ridgeY },
-      content: (
-        <Image
-          src="/landing/novo-hero-ridge-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      content: <Image src="/landing/novo-hero-ridge-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "woodland",
-      className: "inset-0 z-0 overflow-hidden",
-      style: { y: woodlandY, scale: woodlandScale },
-      content: (
-        <Image
-          src="/landing/novo-hero-woodland-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      className: sceneStyles.woodland,
+      style: { y: woodlandY },
+      content: <Image src="/landing/novo-hero-woodland-v1.webp" alt="" fill sizes="100vw" className="object-contain object-bottom" />,
     },
     {
       id: "left",
-      className: "inset-0 z-[1] overflow-hidden",
+      className: sceneStyles.foreground,
       style: { y: leftY, x: leftX },
-      content: (
-        <Image
-          src="/landing/novo-hero-left-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      content: <Image src="/landing/novo-hero-left-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "right",
-      className: "inset-0 z-[2] overflow-hidden",
+      className: sceneStyles.foreground,
       style: { y: rightY, x: rightX },
-      content: (
-        <Image
-          src="/landing/novo-hero-right-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      content: <Image src="/landing/novo-hero-right-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "leaf-left",
-      className: "inset-0 z-[3] overflow-hidden",
+      className: sceneStyles.leaf,
       style: { y: leafLeftY, x: leafLeftX },
-      content: (
-        <Image
-          src="/landing/novo-hero-leaf-left-v1.webp"
-          alt=""
-          fill
-          sizes="100vw"
-          className="object-cover object-center"
-        />
-      ),
+      content: <Image src="/landing/novo-hero-leaf-left-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
   ];
+
   const headline = copy.hero.headline;
   const words = headline.split(" ");
   return (
-    <div
-      ref={pinRef}
-      className={reduceMotion ? "" : "relative h-[166dvh] lg:h-[184dvh]"}
-    >
-      <section
-        className={`relative isolate overflow-hidden px-6 sm:px-10 lg:px-16 ${reduceMotion ? "min-h-[calc(100dvh-68px)] pb-16 pt-12 lg:flex lg:items-center lg:py-16" : "sticky top-0 flex min-h-dvh items-start pb-6 pt-20 lg:items-center lg:py-16"}`}
-        style={{ backgroundColor: "var(--landing-elevated)" }}
-      >
-        <LandingHeroParallax
-          reduceMotion={reduceMotion}
-          layers={sceneLayers}
-          narrativeStyle={{ y: copyY }}
-          narrative={
-            <div className={`landing-hero-copy ${heroReady ? "is-ready" : ""}`}>
-              <motion.p
-                initial={false}
-                className="landing-enter landing-enter-lead inline-flex items-center gap-2 rounded-full border border-[#ADEBC1]/[0.18] bg-[#ADEBC1]/[0.06] px-3 py-1.5 text-[10px] font-medium uppercase tracking-[0.18em] text-[#71D88F] sm:text-[11px]"
-              >
-                <span className="landing-motion-layer size-1.5 rounded-full bg-[#ADEBC1]" />
-                {copy.hero.eyebrow}
-              </motion.p>
-              <motion.h1
-                initial={false}
-                className="landing-enter-title landing-hero-title-mask mt-5 max-w-2xl text-[clamp(3.5rem,5.7vw,6.25rem)] font-medium leading-[0.9] tracking-[-0.075em]"
-                style={HEADING_STYLE}
-              >
-                {words.map((word, index) => (
-                  <HeroWord
-                    key={`${word}-${index}`}
-                    word={word}
-                    index={index}
-                    heroReady={heroReady}
-                    isLast={index === words.length - 1}
-                  />
-                ))}
-              </motion.h1>
-              <motion.p
-                initial={false}
-                className="landing-enter landing-enter-body mt-7 max-w-lg text-lg leading-relaxed"
-                style={MUTED_STYLE}
-              >
-                {copy.hero.body}
-              </motion.p>
-              <motion.div
-                initial={false}
-                className="landing-enter landing-enter-actions mt-9 flex flex-wrap items-center gap-4"
-              >
-                <LandingTransitionLink
-                  href="/auth/signup?callbackUrl=%2Fonboarding"
-                  className="group inline-flex h-12 items-center rounded-full bg-[#ADEBC1] px-6 text-sm font-semibold text-[#06100B] shadow-[0_16px_50px_rgba(173,235,193,0.14)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#CBF5D8] active:scale-[0.98]"
+    <div ref={sceneRef} className={sceneStyles.scene} data-motion={reduceMotion ? "reduced" : "full"}>
+      <div ref={viewportRef} className={sceneStyles.viewport} data-testid="landing-opening-viewport" aria-hidden="true">
+        <div className={sceneStyles.landscape}>
+          <LandingHeroParallax reduceMotion={reduceMotion} layers={sceneLayers} />
+        </div>
+        <div className={sceneStyles.readingVeil} />
+        <motion.div className={sceneStyles.lowerVeil} style={reduceMotion ? undefined : { opacity: lowerVeil }} />
+        <motion.div
+          className={sceneStyles.twin}
+          ref={twinRef}
+          style={reduceMotion ? undefined : { ...mobileTwinStyle, x: twinX, y: twinY, scale: twinScale }}
+        >
+          <HeroTwinCutout placement="scene" progress={progress} reduceMotion={reduceMotion} />
+        </motion.div>
+        <HeroSignalCards progress={signalsProgress} reduceMotion={reduceMotion} locale={locale} />
+      </div>
+      <div className={sceneStyles.chapters}>
+        <div ref={introRef} className={sceneStyles.intro}>
+          <section className={sceneStyles.introChapter}>
+            <motion.div
+              data-testid="landing-hero-parallax-narrative"
+              className={sceneStyles.introNarrative}
+              style={reduceMotion ? undefined : { y: copyY }}
+            >
+              <div className={`landing-hero-copy ${heroReady ? "is-ready" : ""}`}>
+                <motion.p
+                  initial={false}
+                  className="landing-enter landing-enter-lead inline-flex items-center gap-2 rounded-full border border-[#ADEBC1]/[0.18] bg-[#ADEBC1]/[0.06] px-3 py-1.5 text-[10px] font-medium uppercase tracking-[0.18em] text-[#71D88F] sm:text-[11px]"
                 >
-                  {copy.hero.primary}
-                  <ArrowRight className="ml-2 size-4 transition-transform duration-300 group-hover:translate-x-0.5" />
-                </LandingTransitionLink>
-                <a
-                  href="#sistema"
-                  className="group inline-flex h-12 items-center gap-2 px-2 text-sm font-medium transition-colors hover:text-[#ADEBC1]"
+                  <span className="landing-motion-layer size-1.5 rounded-full bg-[#ADEBC1]" />
+                  {copy.hero.eyebrow}
+                </motion.p>
+                <motion.h1
+                  initial={false}
+                  aria-label={headline}
+                  className="landing-enter-title landing-hero-title-mask mt-5 max-w-2xl text-[clamp(3.5rem,5.7vw,6.25rem)] font-medium leading-[0.9] tracking-[-0.075em]"
+                  style={HEADING_STYLE}
+                >
+                  {words.map((word, index) => (
+                    <HeroWord
+                      key={`${word}-${index}`}
+                      word={word}
+                      index={index}
+                      heroReady={heroReady}
+                      isLast={index === words.length - 1}
+                    />
+                  ))}
+                </motion.h1>
+                <motion.p
+                  initial={false}
+                  className="landing-enter landing-enter-body mt-7 max-w-lg text-lg leading-relaxed"
                   style={MUTED_STYLE}
                 >
-                  {copy.hero.secondary}
-                  <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1" />
-                </a>
-              </motion.div>
-            </div>
-          }
-        />
-        <HeroTwinCutout progress={progress} reduceMotion={reduceMotion} />
-        <HeroSignalCards
-          progress={progress}
-          reduceMotion={reduceMotion}
-          locale={locale}
-        />
-      </section>
+                  {copy.hero.body}
+                </motion.p>
+                <motion.div
+                  initial={false}
+                  className="landing-enter landing-enter-actions mt-9 flex flex-wrap items-center gap-4"
+                >
+                  <LandingTransitionLink
+                    href="/auth/signup?callbackUrl=%2Fonboarding"
+                    className="group inline-flex h-12 items-center rounded-full bg-[#ADEBC1] px-6 text-sm font-semibold text-[#06100B] shadow-[0_16px_50px_rgba(173,235,193,0.14)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#CBF5D8] active:scale-[0.98]"
+                  >
+                    {copy.hero.primary}
+                    <ArrowRight className="ml-2 size-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+                  </LandingTransitionLink>
+                  <a
+                    href="#sistema"
+                    className="group inline-flex h-12 items-center gap-2 px-2 text-sm font-medium transition-colors hover:text-[#ADEBC1]"
+                    style={MUTED_STYLE}
+                  >
+                    {copy.hero.secondary}
+                    <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1" />
+                  </a>
+                </motion.div>
+              </div>
+            </motion.div>
+          </section>
+        </div>
+        <AssemblyNarrativeSection scrollContainer={scrollContainer} frameRef={frameRef} locale={locale} reduceMotion={reduceMotion} />
+      </div>
     </div>
   );
 }
 
 function AssemblyNarrativeSection({
   scrollContainer,
+  frameRef,
   locale,
+  reduceMotion,
 }: {
   scrollContainer: RefObject<HTMLDivElement | null>;
+  frameRef: RefObject<HTMLDivElement | null>;
   locale: LandingLocale;
+  reduceMotion: boolean;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const reduceMotion = useLandingReducedMotion();
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     container: scrollContainer,
     offset: ["start 90%", "end 18%"],
   });
-  const progress = useSpring(scrollYProgress, PIN_SPRING);
-  const copyY = useTransform(progress, [0, 1], [24, -14]);
-  const copyOpacity = useTransform(progress, [0, 0.24, 1], [0.44, 1, 1]);
+  const progress = scrollYProgress;
+  const copyY = useTransform(progress, [0, 1], [16, -10]);
   const copy = ASSEMBLY_SECTION_COPY[locale];
 
   return (
     <section
       ref={sectionRef}
       data-narrative-stage="assembly"
-      className="relative overflow-hidden border-b px-6 py-20 sm:px-10 lg:px-16 lg:py-28"
-      style={{
-        backgroundColor: "var(--landing-elevated)",
-        borderColor: "var(--landing-line)",
-      }}
+      className={sceneStyles.assembly}
     >
-      <div className="pointer-events-none absolute left-[18%] top-0 size-[28rem] rounded-full bg-[#ADEBC1]/[0.07] blur-[140px]" />
-      <div className="relative mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.8fr_1.2fr] lg:items-center lg:gap-20">
+      <div className={sceneStyles.assemblyLayout}>
         <motion.div
-          style={reduceMotion ? undefined : { y: copyY, opacity: copyOpacity }}
+          style={reduceMotion ? undefined : { y: copyY }}
           className="relative z-10 max-w-xl"
         >
           <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-[#71D88F]">
@@ -2128,20 +1976,8 @@ function AssemblyNarrativeSection({
           </ol>
         </motion.div>
 
-        <div
-          className="relative hidden min-h-[34rem] overflow-hidden rounded-[2rem] border lg:block"
-          style={{
-            borderColor: "var(--landing-line)",
-            backgroundColor: "var(--landing-card)",
-          }}
-        >
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_62%_48%,rgba(173,235,193,0.13),transparent_34%),linear-gradient(135deg,rgba(247,242,233,0.3),transparent_58%)]" />
-          <div className="absolute inset-[8%] rounded-full border border-dashed border-[#31563F]/[0.12]" />
-          <HeroTwinCutout
-            placement="assembly"
-            progress={progress}
-            reduceMotion={reduceMotion}
-          />
+        <div ref={frameRef} className={sceneStyles.assemblyFrame} data-testid="landing-opening-frame" aria-hidden="true">
+          {reduceMotion && <HeroTwinCutout placement="assembly" progress={progress} reduceMotion />}
           <AssemblyNarrative
             locale={locale}
             progress={progress}
@@ -2175,7 +2011,7 @@ function ContextRail({
     <section
       ref={sectionRef}
       data-narrative-stage="sources"
-      className="relative overflow-hidden border-b px-6 py-7 transition-colors duration-700 sm:px-10 lg:px-16"
+      className="relative overflow-hidden border-b px-6 py-7 transition-[border-color] duration-700 sm:px-10 lg:px-16"
       style={{
         backgroundColor: "var(--landing-elevated)",
         borderColor: "var(--landing-line)",
@@ -2759,21 +2595,22 @@ function LandingPageContent({ heroReady }: { heroReady: boolean }) {
                 background-image:
                   linear-gradient(
                     112deg,
-                    rgba(7, 28, 17, 0.52) 4%,
-                    rgba(51, 118, 68, 0.24) 44%,
-                    rgba(12, 42, 25, 0.48) 100%
+                    rgba(17, 40, 26, 0.91) 4%,
+                    rgba(29, 60, 38, 0.84) 52%,
+                    rgba(13, 39, 26, 0.91) 100%
                   ),
                   url("/landing/novo-hero-title-texture-v2.webp");
                 background-position: center, 52% 52%;
                 background-repeat: no-repeat;
                 background-size: 100% 100%, 160% auto;
-                background-blend-mode: multiply;
                 -webkit-background-clip: text;
                 background-clip: text;
                 -webkit-text-fill-color: transparent;
               }
               [data-landing-theme="dark"] .landing-hero-title-mask {
-                -webkit-text-fill-color: transparent;
+                background-image:
+                  linear-gradient(112deg, rgba(245, 239, 218, 0.94), rgba(211, 229, 204, 0.9)),
+                  url("/landing/novo-hero-title-texture-v2.webp");
               }
             }
             .landing-enter-body {
@@ -2826,15 +2663,11 @@ function LandingPageContent({ heroReady }: { heroReady: boolean }) {
             setTheme={setTheme}
           />
           <main id="contenido">
-            <HeroSection
+            <OpeningScene
               scrollContainer={scrollRef}
               copy={copy}
               locale={locale}
               heroReady={heroReady}
-            />
-            <AssemblyNarrativeSection
-              scrollContainer={scrollRef}
-              locale={locale}
             />
             <ContextRail copy={copy} scrollContainer={scrollRef} />
             <ThesisBridge

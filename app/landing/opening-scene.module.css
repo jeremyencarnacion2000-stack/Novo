@@ -1,0 +1,249 @@
+.scene {
+  --opening-paper: 247 240 221;
+  --opening-edge: 241 234 214;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--landing-elevated);
+}
+
+:global([data-landing-theme="dark"]) .scene {
+  --opening-paper: 9 20 13;
+  --opening-edge: 9 19 14;
+}
+
+.viewport, .chapters {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.viewport {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100dvh;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.landscape, .readingVeil, .lowerVeil {
+  position: absolute;
+  inset: 0;
+}
+
+.landscape {
+  isolation: isolate;
+}
+
+:global([data-landing-theme="dark"]) .landscape {
+  filter: brightness(0.54) saturate(0.84);
+}
+
+.atmosphere {
+  inset: -9% -4% -12%;
+}
+
+.clouds {
+  inset: -8% -5% -12%;
+  opacity: 0.68;
+}
+
+.terrain {
+  inset: -19% -5% -30%;
+  opacity: 0.93;
+  mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+}
+
+.pines {
+  opacity: 0.68;
+}
+
+.ridge {
+  opacity: 0.82;
+}
+
+.woodland {
+  inset: auto -5% -17%;
+  height: max(51%, calc(110vw / 3));
+  opacity: 0.86;
+  mask-image: linear-gradient(to bottom, #000 73%, transparent 100%);
+}
+
+.foreground {
+  inset: -8% -12% -18%;
+  opacity: 0.73;
+  mask-image: linear-gradient(to bottom, #000 72%, transparent 95%);
+}
+
+.leaf {
+  inset: -8% -9% -13%;
+  opacity: 0.61;
+  mask-image: linear-gradient(to bottom, #000 65%, transparent 90%);
+}
+
+.readingVeil {
+  background:
+    linear-gradient(90deg, rgb(var(--opening-paper) / 0.78), rgb(var(--opening-paper) / 0.54) 35%, transparent 70%),
+    linear-gradient(to bottom, transparent 66%, rgb(var(--opening-edge) / 0.25));
+}
+
+.lowerVeil {
+  /* Meet the solid paper of ContextRail as the landscape leaves the viewport. */
+  background: linear-gradient(
+    to bottom,
+    transparent 76%,
+    color-mix(in srgb, var(--landing-elevated) 52%, transparent) 90%,
+    var(--landing-elevated) 100%
+  );
+}
+
+.twin {
+  position: absolute;
+  z-index: 5;
+  top: 48%;
+  left: 82.5%;
+  width: clamp(16rem, 31vw, 28rem);
+  translate: -50% -50%;
+}
+
+.twin[data-positioned="true"] {
+  inset: 0 auto auto 0;
+  translate: none;
+}
+
+.chapters {
+  position: relative;
+  z-index: 1;
+}
+
+.intro {
+  position: relative;
+  min-height: 149dvh;
+}
+
+.introChapter, .assembly {
+  padding-inline: clamp(1.5rem, 4.55vw, 4rem);
+}
+
+.introChapter {
+  position: sticky;
+  top: 0;
+  display: grid;
+  align-content: center;
+  min-height: 100dvh;
+  padding-top: 5.25rem;
+  padding-bottom: 2rem;
+}
+
+.introNarrative {
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+}
+
+.introNarrative > div {
+  max-width: 42rem;
+}
+
+.assembly {
+  position: relative;
+  display: grid;
+  align-content: center;
+  min-height: 100dvh;
+  padding-top: clamp(3.75rem, 9vh, 6.5rem);
+  padding-bottom: clamp(3.75rem, 8vh, 6rem);
+}
+
+.assemblyLayout {
+  display: grid;
+  width: 100%;
+  max-width: 80rem;
+  margin-inline: auto;
+  align-items: center;
+  gap: clamp(1.75rem, 4vw, 4.5rem);
+}
+
+.assemblyFrame {
+  display: none;
+}
+
+:global([data-landing-theme="light"]) .scene :global(.landing-enter-lead),
+:global([data-landing-theme="light"]) .assemblyLayout > div > p:first-child,
+:global([data-landing-theme="light"]) .assemblyLayout ol span {
+  color: #2c6846;
+}
+
+.scene[data-motion="reduced"] .viewport {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.scene[data-motion="reduced"] .intro {
+  min-height: 0;
+}
+
+.scene[data-motion="reduced"] .introChapter {
+  position: relative;
+}
+
+.scene[data-motion="reduced"] .assembly {
+  background: var(--landing-elevated);
+}
+
+.scene[data-motion="reduced"] :global(.landing-enter),
+.scene[data-motion="reduced"] :global(.landing-motion-layer) {
+  animation: none !important;
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+@media (min-width: 1024px) {
+  .intro {
+    min-height: 158dvh;
+  }
+
+  .assemblyLayout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  }
+
+  .assemblyFrame {
+    position: relative;
+    display: block;
+    min-height: clamp(23rem, 66dvh, 34rem);
+  }
+}
+
+@media (max-width: 1023px) {
+  .introChapter {
+    align-content: start;
+    padding-top: clamp(6rem, 18dvh, 10rem);
+  }
+
+  .readingVeil {
+    background: linear-gradient(90deg, rgb(var(--opening-paper) / 0.88), rgb(var(--opening-paper) / 0.62) 60%, rgb(var(--opening-paper) / 0.25));
+  }
+
+  .twin {
+    top: calc(67% + var(--opening-mobile-lift, 0px));
+    left: 77%;
+    width: clamp(8.5rem, 35vw, 15rem);
+    opacity: 0.73;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport {
+    position: absolute;
+    inset: 0 0 auto;
+  }
+
+  .intro {
+    min-height: 0;
+  }
+
+  .introChapter {
+    position: relative;
+  }
+}
