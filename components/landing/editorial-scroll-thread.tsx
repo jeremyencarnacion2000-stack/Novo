@@ -2,7 +2,7 @@
 
 import { motion, useTransform, type MotionValue } from "framer-motion";
 
-type EditorialThreadVariant = "flow" | "sequence" | "product";
+type EditorialThreadVariant = "flow" | "sequence";
 
 const THREADS: Record<
   EditorialThreadVariant,
@@ -24,15 +24,6 @@ const THREADS: Record<
       [88, 2],
       [73, 50],
       [73, 98],
-    ],
-  },
-  product: {
-    path: "M4 68 C20 54 28 76 40 63 C50 52 42 40 54 35 C67 29 70 49 83 41 C91 36 91 27 97 24",
-    arrow: "M92.7 23 L97 24 L94.4 28",
-    points: [
-      [4, 68],
-      [54, 35],
-      [97, 24],
     ],
   },
 };

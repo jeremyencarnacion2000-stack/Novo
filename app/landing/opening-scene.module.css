@@ -52,6 +52,7 @@
 .terrain {
   inset: -19% -5% -30%;
   opacity: 0.93;
+  transform-origin: 50% 87%;
   mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
 }
 
@@ -67,6 +68,7 @@
   inset: auto -5% -17%;
   height: max(51%, calc(110vw / 3));
   opacity: 0.86;
+  transform-origin: 50% 100%;
   mask-image: linear-gradient(to bottom, #000 73%, transparent 100%);
 }
 

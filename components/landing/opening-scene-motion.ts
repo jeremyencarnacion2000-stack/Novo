@@ -7,6 +7,20 @@ export function sceneProgress(distance: number, travel: number) {
   return Math.max(0, Math.min(1, distance / Math.max(1, travel)));
 }
 
+export function scenePerspectiveProgress(
+  distance: number,
+  introTravel: number,
+  pinnedTravel: number,
+  viewportHeight: number,
+) {
+  // The scenery can still move while its sticky viewport leaves the screen.
+  const cameraTravel = Math.max(0, pinnedTravel) + viewportHeight * 0.42;
+  const release = Math.max(0, Math.min(introTravel, pinnedTravel));
+  const whole = sceneProgress(distance, cameraTravel);
+  const descent = sceneProgress(distance - release, cameraTravel - release);
+  return 0.35 * whole * (2 - whole) + 0.65 * descent * descent * (3 - 2 * descent);
+}
+
 export function placeSceneTwin({
   width, height, twinWidth, frame,
 }: {
@@ -39,6 +53,7 @@ export function useOpeningSceneMotion(
   reduced: boolean,
 ) {
   const progress = useMotionValue(0);
+  const perspective = useMotionValue(0);
   const introProgress = useMotionValue(0);
   const signalsProgress = useMotionValue(0);
   const twinX = useMotionValue(0);
@@ -60,7 +75,9 @@ export function useOpeningSceneMotion(
       const area = viewport.getBoundingClientRect();
       const distance = Math.max(0, scroll.getBoundingClientRect().top) - scene.getBoundingClientRect().top;
       const introTravel = intro.offsetHeight - area.height;
-      progress.set(sceneProgress(distance, scene.offsetHeight - area.height));
+      const pinnedTravel = scene.offsetHeight - area.height;
+      progress.set(sceneProgress(distance, pinnedTravel));
+      perspective.set(scenePerspectiveProgress(distance, introTravel, pinnedTravel, area.height));
       introProgress.set(sceneProgress(distance, introTravel));
       signalsProgress.set(sceneProgress(distance, introTravel + area.height * 0.46));
 
@@ -104,7 +121,7 @@ export function useOpeningSceneMotion(
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [sceneRef, viewportRef, introRef, frameRef, twinRef, scrollRef, reduced, progress, introProgress, signalsProgress, twinX, twinY, twinScale]);
+  }, [sceneRef, viewportRef, introRef, frameRef, twinRef, scrollRef, reduced, progress, perspective, introProgress, signalsProgress, twinX, twinY, twinScale]);
 
-  return { progress, introProgress, signalsProgress, twinX, twinY, twinScale };
+  return { progress, perspective, introProgress, signalsProgress, twinX, twinY, twinScale };
 }
