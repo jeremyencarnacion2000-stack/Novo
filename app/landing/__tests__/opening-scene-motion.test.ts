@@ -1,4 +1,4 @@
-import { placeSceneTwin, sceneProgress } from "@/components/landing/opening-scene-motion";
+import { placeSceneTwin, scenePerspectiveProgress, sceneProgress } from "@/components/landing/opening-scene-motion";
 
 const viewport = { width: 1360, height: 720, twinWidth: 420 };
 const frame = { left: 665, top: 850, width: 605, height: 440 };
@@ -18,6 +18,20 @@ describe("opening scene geometry", () => {
       y: viewport.height * 0.48 - viewport.twinWidth / 2,
       scale: 1,
     });
+  });
+
+  it("continues lowering the viewpoint after the hero and sticky viewport releases", () => {
+    const perspective = (distance: number) => scenePerspectiveProgress(distance, 390, 1050, 675);
+    expect(perspective(0)).toBe(0);
+    expect(perspective(590)).toBeGreaterThan(perspective(390));
+    expect(perspective(1160)).toBeGreaterThan(perspective(1050));
+    expect(perspective(1500)).toBeCloseTo(1);
+
+    const samples = Array.from({ length: 151 }, (_, index) => perspective(index * 10));
+    for (let index = 1; index < samples.length; index++) {
+      expect(samples[index] - samples[index - 1]).toBeGreaterThanOrEqual(0);
+      expect(samples[index] - samples[index - 1]).toBeLessThan(0.025);
+    }
   });
 
   it("keeps a single continuous path as the incoming frame moves past the horizon", () => {

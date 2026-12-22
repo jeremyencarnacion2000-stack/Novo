@@ -73,14 +73,6 @@ const deviceMockupSource = () =>
   );
 const globalStylesSource = () =>
   fs.readFileSync(path.join(process.cwd(), "app", "globals.css"), "utf8");
-const productCaptureAsset = () =>
-  path.join(
-    process.cwd(),
-    "docs",
-    "release",
-    "evidence",
-    "current-cognitive-product-desktop.png",
-  );
 const heroAsset = (name: string) =>
   path.join(process.cwd(), "public", "landing", name);
 
@@ -92,9 +84,9 @@ describe("landing identity and motion", () => {
   it("uses a reduced-motion-safe authored hero reveal", () => {
     const source = landingSource();
 
-    expect(source).toContain('clipPath: "inset(0 0 0 0 round 1.75rem)"');
+    expect(source).toContain('animate={{ y: reduceMotion || heroReady ? "0%" : "112%" }}');
     expect(source).toContain("useReducedMotion()");
-    expect(source).toMatch(/transition=\{\s*reduceMotion \? \{ duration: 0 \}/);
+    expect(source).toMatch(/transition=\{\s*reduceMotion \|\| !heroReady\s*\? \{ duration: 0 \}/);
     expect(source).toContain("initial={false}");
   });
 
@@ -173,12 +165,12 @@ describe("landing identity and motion", () => {
     expect(source).toContain('data-testid="context-shared-field"');
     expect(source).toContain("function ContextSystemJourney");
     expect(source.match(/\/landing\/novo-context-portal-v1\.webp/g)).toHaveLength(1);
-    expect(source).toContain("current-cognitive-product-desktop.png");
+    expect(source).toContain("novo-product-cognitive.webp");
     expect(source).not.toContain("/landing/product-ai.png");
     expect(source).not.toContain("/landing/cognitive-sculpture.png");
     expect(source).not.toContain("/landing/context-field.webp");
     expect(source).not.toContain("/landing/hero-atmosphere.png");
-    expect(fs.existsSync(productCaptureAsset())).toBe(true);
+    expect(fs.existsSync(heroAsset("novo-product-cognitive.webp"))).toBe(true);
     expect(fs.existsSync(heroAsset("novo-context-portal-v1.webp"))).toBe(true);
   });
 
@@ -211,10 +203,9 @@ describe("landing identity and motion", () => {
     const source = landingSource();
     const thread = editorialThreadSource();
 
-    expect(source.match(/<EditorialScrollThread/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(source.match(/<EditorialScrollThread/g)?.length).toBeGreaterThanOrEqual(2);
     expect(source).toContain('variant="flow"');
     expect(source).toContain('variant="sequence"');
-    expect(source).toContain('variant="product"');
     expect(thread).toContain("useTransform(progress");
     expect(thread).toContain('strokeDasharray="1.1 1.8"');
     expect(thread).toContain("reduceMotion");
@@ -259,6 +250,9 @@ describe("landing identity and motion", () => {
     expect(source).toContain("DesktopDeviceMockup");
     expect(source).toContain("PhoneDeviceMockup");
     expect(source).toContain("currentMobileCapture");
+    expect(source).toContain('data-testid="landing-product-gallery"');
+    expect(source).toContain("novo-product-today.webp");
+    expect(fs.existsSync(heroAsset("novo-product-today.webp"))).toBe(true);
     expect(mockups).toContain("export function DesktopDeviceMockup");
     expect(mockups).toContain("export function PhoneDeviceMockup");
   });
@@ -325,7 +319,7 @@ describe("landing identity and motion", () => {
       source.match(/object-cover object-center/g)?.length,
     ).toBeGreaterThanOrEqual(9);
     expect(source).toMatch(/const atmosphereY = useTransform\(progress/);
-    expect(source).toMatch(/const woodlandY = useTransform\(progress/);
+    expect(source).toMatch(/const woodlandY = useTransform\(perspective/);
     expect(source).toMatch(/const leafLeftY = useTransform\(progress/);
     expect(source).not.toContain('id: "leaf-right"');
     expect(source).not.toContain("foreground={<LandingTwinField");

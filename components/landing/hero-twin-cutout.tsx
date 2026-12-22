@@ -1,12 +1,14 @@
 "use client";
 
 import Image from "next/image";
+import type { Ref } from "react";
 import { motion, useTransform, type MotionValue } from "framer-motion";
 
 type HeroTwinCutoutProps = {
   progress: MotionValue<number>;
   reduceMotion: boolean | null;
   placement?: "hero" | "assembly" | "final" | "scene";
+  figureRef?: Ref<HTMLElement>;
 };
 
 /**
@@ -19,6 +21,7 @@ export function HeroTwinCutout({
   progress,
   reduceMotion,
   placement = "hero",
+  figureRef,
 }: HeroTwinCutoutProps) {
   const isAssembly = placement === "assembly";
   const isFinal = placement === "final";
@@ -61,6 +64,7 @@ export function HeroTwinCutout({
 
   return (
     <motion.figure
+      ref={figureRef}
       data-testid="landing-hero-twin-cutout"
       aria-hidden="true"
       className={
@@ -69,7 +73,7 @@ export function HeroTwinCutout({
           : placement === "assembly"
           ? "absolute right-[3%] top-[10%] z-[5] hidden w-[min(34vw,31rem)] min-w-[20rem] origin-center select-none lg:block"
           : placement === "final"
-            ? "absolute right-[3%] top-[9%] z-[5] hidden w-[min(31vw,28rem)] min-w-[18rem] origin-center select-none lg:block"
+          ? "relative z-[5] ml-auto mt-8 w-[min(52vw,13rem)] origin-center select-none lg:absolute lg:right-[3%] lg:top-[9%] lg:mt-0 lg:w-[min(31vw,28rem)] lg:min-w-[18rem]"
             : "absolute right-[-3.5rem] top-[19%] z-[5] hidden w-[min(31vw,29rem)] min-w-[19rem] origin-center select-none lg:block xl:right-[1%]"
       }
       style={reduceMotion || isScene ? undefined : { x, y, scale, opacity }}

@@ -53,8 +53,8 @@ import {
 } from "@/components/landing/page-transition-overlay";
 import { useOpeningSceneMotion } from "@/components/landing/opening-scene-motion";
 import sceneStyles from "./opening-scene.module.css";
-import currentProductCapture from "../../docs/release/evidence/current-cognitive-product-desktop.png";
-import currentMobileCapture from "../../docs/audit-evidence/visual-restoration-final/02-dashboard-mobile.png";
+import currentProductCapture from "../../public/landing/novo-product-cognitive.webp";
+import currentMobileCapture from "../../public/landing/novo-product-today.webp";
 
 type LandingLocale = "en" | "es";
 type LandingTheme = "dark" | "light";
@@ -181,8 +181,18 @@ const LANDING_COPY = {
         "Relationships that explain every recommendation",
         "Learning that changes with real outcomes",
       ],
-      figure: ["Cognitive Center", "Context, evidence, and next action"],
-      views: ["01 · Overview", "02 · Focus"],
+      gallery: "Explore Novo",
+      figure: [
+        "See the evidence behind a recommendation. Example data.",
+        "Pick up your day from the Twin’s current recommendation. Example data.",
+      ],
+      views: ["Cognitive Center", "Today"],
+      alt: ["Novo’s Cognitive Center and Twin map", "Novo’s mobile dashboard with the current recommendation"],
+      today: {
+        title: "See what matters right now.",
+        body: "The Twin brings the current recommendation into your dashboard, with the context that makes it worth acting on.",
+        points: ["A proposed next step", "Focus time and recent activity"],
+      },
     },
     mask: {
       title: "CONTEXT",
@@ -359,8 +369,18 @@ const LANDING_COPY = {
         "Relaciones que explican cada recomendación",
         "Aprendizajes que cambian con resultados reales",
       ],
-      figure: ["Centro Cognitivo", "Contexto, evidencia y siguiente acción"],
-      views: ["01 · Vista general", "02 · En foco"],
+      gallery: "Explorar Novo",
+      figure: [
+        "Consulta la evidencia detrás de una recomendación. Datos de ejemplo.",
+        "Retoma el día desde la recomendación actual del Twin. Datos de ejemplo.",
+      ],
+      views: ["Centro Cognitivo", "Hoy"],
+      alt: ["Centro Cognitivo de Novo con el mapa del Twin", "Panel móvil de Novo con la recomendación actual"],
+      today: {
+        title: "Mira qué importa ahora.",
+        body: "El Twin lleva la recomendación actual a tu panel junto con el contexto para decidir qué hacer.",
+        points: ["Un siguiente paso propuesto", "Tiempo de enfoque y actividad reciente"],
+      },
     },
     mask: {
       title: "CONTEXTO",
@@ -509,16 +529,19 @@ function LandingTransitionLink({
   children,
   className,
   style,
+  linkRef,
 }: {
   href: string;
   children: ReactNode;
   className?: string;
   style?: CSSProperties;
+  linkRef?: RefObject<HTMLAnchorElement | null>;
 }) {
   const { transitionTo } = usePageTransition();
 
   return (
     <Link
+      ref={linkRef}
       href={href}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
@@ -1370,66 +1393,54 @@ function CognitiveSequence({
 function ProductWindow({
   progress,
   copy,
+  active,
+  onSelect,
 }: {
   progress: MotionValue<number>;
   copy: LandingCopy;
+  active: number;
+  onSelect: (view: number) => void;
 }) {
-  const reduceMotion = useLandingReducedMotion();
-  const richOpacity = useTransform(progress, [0.08, 0.56], [0.72, 1]);
-  const overviewY = useTransform(progress, [0, 1], [14, -10]);
-  const mobileY = useTransform(progress, [0, 1], [26, -18]);
-  const mobileRotate = useTransform(progress, [0, 1], [3.5, -1.5]);
-  // This replaces final-cognitive-preview-desktop.png: the sparse graph was a prior
-  // state, while this current capture is the single, truthful product evidence.
+  const reduceMotion = useReducedMotion();
+  const richOpacity = useTransform(progress, [0.08, 0.56], [0.88, 1]);
+  const overviewY = useTransform(progress, [0, 1], [8, -6]);
+  const image = active === 1 ? currentMobileCapture : currentProductCapture;
   return (
-    <div className="relative pb-4 pt-2 lg:pb-10">
+    <div data-testid="landing-product-gallery" className="relative min-w-0">
+      <div
+        role="group"
+        aria-label={copy.product.gallery}
+        className="mb-4 flex w-fit max-w-full flex-wrap gap-1 rounded-2xl border p-1.5"
+        style={{ backgroundColor: "var(--landing-control)", borderColor: "var(--landing-line)" }}
+      >
+        {copy.product.views.map((label, index) => (
+          <button
+            key={label}
+            type="button"
+            aria-pressed={active === index}
+            onClick={() => onSelect(index)}
+            className="min-h-10 rounded-xl px-3 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none"
+            style={active === index ? { backgroundColor: "var(--landing-heading)", color: "var(--landing-inverse)" } : MUTED_STYLE}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <motion.div
-        initial={false}
-        whileInView={{
-          clipPath: "inset(0 0 0 0 round 1.75rem)",
-          opacity: 1,
-          y: 0,
+        className="grid min-w-0 place-items-center rounded-[1.75rem] border p-2 sm:p-3 lg:min-h-[24rem]"
+        style={{
+          backgroundColor: "var(--landing-control)",
+          borderColor: "var(--landing-line)",
+          ...(reduceMotion ? {} : { y: overviewY, opacity: richOpacity }),
         }}
-        viewport={{ once: true, amount: 0.2 }}
-        transition={
-          reduceMotion ? { duration: 0 } : { duration: 0.8, ease: PREMIUM_EASE }
-        }
-        className="relative z-10 lg:mr-14"
-        style={
-          reduceMotion ? undefined : { y: overviewY, opacity: richOpacity }
-        }
       >
-        <DesktopDeviceMockup
-          image={currentProductCapture}
-          alt="Centro Cognitivo real de Novo con el cerebro navegable del Twin"
-          label={copy.product.views[0]}
-        />
-        <div
-          className="flex flex-col gap-1 px-5 pt-4 text-xs sm:flex-row sm:items-center sm:justify-between"
-          style={SUBTLE_STYLE}
-        >
-          <span>{copy.product.figure[0]}</span>
-          <span>{copy.product.figure[1]}</span>
-        </div>
+        {active === 1 ? (
+          <PhoneDeviceMockup image={image} alt={copy.product.alt[active]} label={copy.product.views[active]} className="my-2 w-[min(10rem,54vw)]" />
+        ) : (
+          <DesktopDeviceMockup image={image} alt={copy.product.alt[active]} label={copy.product.views[active]} className="w-full !rounded-[1.35rem] lg:max-w-[min(100%,calc(142dvh_-_21.3rem))]" />
+        )}
       </motion.div>
-      <motion.div
-        initial={reduceMotion ? false : { opacity: 0, y: 34, rotate: 5 }}
-        whileInView={{ opacity: 1, y: 0, rotate: 0 }}
-        viewport={{ once: true, amount: 0.32 }}
-        transition={
-          reduceMotion
-            ? { duration: 0 }
-            : { duration: 0.76, delay: 0.12, ease: PREMIUM_EASE }
-        }
-        className="relative z-20 -mt-16 ml-auto mr-3 w-[35%] min-w-[9rem] lg:absolute lg:-bottom-4 lg:-right-3 lg:mt-0 lg:mr-0 lg:w-[30%]"
-        style={reduceMotion ? undefined : { y: mobileY, rotate: mobileRotate }}
-      >
-        <PhoneDeviceMockup
-          image={currentMobileCapture}
-          alt="Dashboard móvil real de Novo con la recomendación actual del Twin"
-          label={copy.product.views[1]}
-        />
-      </motion.div>
+      <p className="mt-4 text-xs leading-relaxed" style={MUTED_STYLE} aria-live="polite">{copy.product.figure[active]}</p>
     </div>
   );
 }
@@ -1441,35 +1452,31 @@ function ProductSection({
   scrollContainer: RefObject<HTMLDivElement | null>;
   copy: LandingCopy;
 }) {
+  const [active, setActive] = useState(0);
+  const content = active === 1 ? copy.product.today : copy.product;
   const sectionRef = useRef<HTMLDivElement>(null);
-  const reduceMotion = useLandingReducedMotion();
+  const reduceMotion = useReducedMotion();
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     container: scrollContainer,
-    offset: ["start start", "end end"],
+    offset: ["start end", "end start"],
   });
   const progress = useSpring(scrollYProgress, PIN_SPRING);
   return (
     <div
       ref={sectionRef}
       id="producto"
-      className={reduceMotion ? "" : "relative h-[150dvh]"}
+      className={reduceMotion ? "scroll-mt-20" : "relative scroll-mt-20 lg:min-h-[143dvh] [@media(max-height:650px)]:lg:min-h-0"}
     >
       <section
-        className={`relative overflow-hidden border-y px-6 sm:px-10 lg:px-16 ${reduceMotion ? "py-24 lg:py-32" : "sticky top-0 flex min-h-dvh items-start pb-6 pt-20 lg:items-center lg:py-16"}`}
+        className={`relative overflow-hidden border-y px-6 py-20 sm:px-10 lg:px-16 ${reduceMotion ? "lg:py-28" : "lg:sticky lg:top-0 lg:grid lg:min-h-dvh lg:items-center [@media(max-height:650px)]:lg:relative [@media(max-height:650px)]:lg:min-h-0"}`}
         style={{
           backgroundColor: "var(--landing-elevated)",
           borderColor: "var(--landing-line)",
         }}
       >
         <div className="pointer-events-none absolute -right-40 top-1/4 size-[36rem] rounded-full bg-[#ADEBC1]/[0.055] blur-[160px]" />
-        <div className="relative mx-auto grid w-full max-w-7xl gap-12 lg:grid-cols-[.77fr_1.23fr] lg:items-center lg:gap-20">
-          <EditorialScrollThread
-            progress={progress}
-            reduceMotion={reduceMotion}
-            variant="product"
-            className="inset-x-[27%] top-[13%] hidden h-[76%] w-[61%] lg:block"
-          />
+        <div className="relative mx-auto grid w-full max-w-7xl gap-9 lg:grid-cols-[minmax(0,.74fr)_minmax(0,1.26fr)] lg:items-center lg:gap-14">
           <motion.div
             className="relative z-10"
             initial={reduceMotion ? false : { opacity: 0.65, x: -18 }}
@@ -1485,16 +1492,16 @@ function ProductSection({
               className="max-w-lg text-[clamp(2.7rem,4.8vw,5rem)] font-medium leading-[0.94] tracking-[-0.065em]"
               style={HEADING_STYLE}
             >
-              {copy.product.title}
+              {content.title}
             </h2>
             <p
               className="mt-7 max-w-md text-lg leading-relaxed"
               style={MUTED_STYLE}
             >
-              {copy.product.body}
+              {content.body}
             </p>
             <div className="mt-8 grid gap-3 text-sm" style={MUTED_STYLE}>
-              {copy.product.points.map((item) => (
+              {content.points.map((item) => (
                 <div key={item} className="flex items-center gap-3">
                   <span className="grid size-7 place-items-center rounded-full border border-[#ADEBC1]/18 text-[#ADEBC1]">
                     <Check className="size-3.5" />
@@ -1505,7 +1512,7 @@ function ProductSection({
             </div>
           </motion.div>
           <div className="relative z-10">
-            <ProductWindow progress={progress} copy={copy} />
+            <ProductWindow progress={progress} copy={copy} active={active} onSelect={setActive} />
           </div>
         </div>
       </section>
@@ -1735,17 +1742,21 @@ function OpeningScene({
   const frameRef = useRef<HTMLDivElement>(null);
   const twinRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion() === true;
-  const { progress, introProgress, signalsProgress, twinX, twinY, twinScale } =
+  const { progress, perspective, introProgress, signalsProgress, twinX, twinY, twinScale } =
     useOpeningSceneMotion(sceneRef, viewportRef, introRef, frameRef, twinRef, scrollContainer, reduceMotion);
 
   const atmosphereY = useTransform(progress, [0, 1], ["0%", "-3%"]);
   const sunY = useTransform(progress, [0, 1], ["0%", "-7%"]);
   const cloudsY = useTransform(progress, [0, 1], ["1%", "-12%"]);
   const cloudsX = useTransform(progress, [0, 1], ["0%", "2%"]);
-  const mountainsY = useTransform(progress, [0, 1], ["2%", "-8%"]);
-  const pinesY = useTransform(progress, [0, 1], ["3%", "-11%"]);
-  const ridgeY = useTransform(progress, [0, 1], ["4%", "-15%"]);
-  const woodlandY = useTransform(progress, [0, 1], ["5%", "-37%"]);
+  const mountainsY = useTransform(perspective, [0, 1], ["2%", "-15%"]);
+  const mountainsScale = useTransform(perspective, [0, 1], [1, 1.065]);
+  const pinesY = useTransform(perspective, [0, 1], ["3%", "-19%"]);
+  const pinesScale = useTransform(perspective, [0, 1], [1, 1.1]);
+  const ridgeY = useTransform(perspective, [0, 1], ["4%", "-24%"]);
+  const ridgeScale = useTransform(perspective, [0, 1], [1, 1.14]);
+  const woodlandY = useTransform(perspective, [0, 1], ["5%", "-37%"]);
+  const woodlandScale = useTransform(perspective, [0, 1], [1, 1.18]);
   const leftY = useTransform(progress, [0, 1], ["8%", "-27%"]);
   const leftX = useTransform(progress, [0, 1], ["0%", "-8%"]);
   const rightY = useTransform(progress, [0, 1], ["9%", "-30%"]);
@@ -1781,25 +1792,25 @@ function OpeningScene({
     {
       id: "mountains",
       className: sceneStyles.terrain,
-      style: { y: mountainsY },
+      style: { y: mountainsY, scale: mountainsScale },
       content: <Image src="/landing/novo-hero-mountains-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "pines",
       className: `${sceneStyles.terrain} ${sceneStyles.pines}`,
-      style: { y: pinesY },
+      style: { y: pinesY, scale: pinesScale },
       content: <Image src="/landing/novo-hero-pines-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "ridge",
       className: `${sceneStyles.terrain} ${sceneStyles.ridge}`,
-      style: { y: ridgeY },
+      style: { y: ridgeY, scale: ridgeScale },
       content: <Image src="/landing/novo-hero-ridge-v1.webp" alt="" fill sizes="100vw" className="object-cover object-center" />,
     },
     {
       id: "woodland",
       className: sceneStyles.woodland,
-      style: { y: woodlandY },
+      style: { y: woodlandY, scale: woodlandScale },
       content: <Image src="/landing/novo-hero-woodland-v1.webp" alt="" fill sizes="100vw" className="object-contain object-bottom" />,
     },
     {
@@ -2297,11 +2308,14 @@ function LandingFinale({
   copy: LandingCopy;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
-  const reduceMotion = useLandingReducedMotion();
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLAnchorElement>(null);
+  const twinRef = useRef<HTMLElement>(null);
+  const reduceMotion = useReducedMotion();
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     container: scrollContainer,
-    offset: ["start 88%", "end 24%"],
+    offset: ["start 88%", "end end"],
   });
   const progress = useSpring(scrollYProgress, PIN_SPRING);
   const copyY = useTransform(progress, [0, 0.3, 1], [18, 0, -5]);
@@ -2314,6 +2328,7 @@ function LandingFinale({
       className="px-6 pb-24 pt-8 sm:px-10 lg:px-16 lg:pb-32"
     >
       <motion.div
+        ref={surfaceRef}
         initial={false}
         className="relative mx-auto min-h-[29rem] overflow-hidden rounded-[2rem] border px-7 py-16 sm:px-12 sm:py-20 lg:min-h-[36rem] lg:max-w-7xl lg:px-16"
         style={{
@@ -2323,11 +2338,12 @@ function LandingFinale({
       >
         <div className="pointer-events-none absolute -right-20 -top-24 size-80 rounded-full bg-[#ADEBC1]/[0.08] blur-3xl" />
         <div className="pointer-events-none absolute right-[11%] top-[16%] hidden size-[22rem] rounded-full border border-[#ADEBC1]/[0.1] lg:block" />
-        <ClosingTwinPath progress={progress} reduceMotion={reduceMotion} />
-        <HeroTwinCutout
-          placement="final"
+        <ClosingTwinPath
           progress={progress}
           reduceMotion={reduceMotion}
+          surfaceRef={surfaceRef}
+          buttonRef={buttonRef}
+          twinRef={twinRef}
         />
         <motion.div
           className="relative z-10 max-w-3xl lg:max-w-[54%]"
@@ -2346,6 +2362,7 @@ function LandingFinale({
             {copy.final.body}
           </p>
           <LandingTransitionLink
+            linkRef={buttonRef}
             href="/auth/signup?callbackUrl=%2Fonboarding"
             className="relative z-10 mt-9 inline-flex h-12 items-center rounded-full bg-[#ADEBC1] px-6 text-sm font-semibold text-[#06100B] shadow-[0_12px_36px_rgba(173,235,193,.14)] transition duration-300 hover:-translate-y-0.5 hover:bg-[#CBF5D8] active:scale-[0.98]"
           >
@@ -2353,6 +2370,12 @@ function LandingFinale({
             <ArrowRight className="ml-2 size-4" />
           </LandingTransitionLink>
         </motion.div>
+        <HeroTwinCutout
+          placement="final"
+          progress={progress}
+          reduceMotion={reduceMotion}
+          figureRef={twinRef}
+        />
       </motion.div>
     </section>
   );
@@ -2522,6 +2545,7 @@ function LandingPageContent({ heroReady }: { heroReady: boolean }) {
     "--landing-muted": palette.muted,
     "--landing-subtle": palette.subtle,
     "--landing-line": palette.line,
+    "--landing-route": theme === "dark" ? "#a6e3bc" : "#387554",
     "--landing-nav": palette.nav,
     "--landing-control": palette.control,
     "--landing-inverse": palette.inverse,
