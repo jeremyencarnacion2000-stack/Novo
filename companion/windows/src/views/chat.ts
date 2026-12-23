@@ -485,7 +485,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
       if(localElements.length){
         const controls=h('div',{class:'novo-ui-controls','aria-label':'Controles accesibles de la ventana'});
         for(const item of localElements){
-          const label=h('div',{class:'novo-ui-label'},h('span',{text:item.label}),h('small',{text:item.role+(item.enabled?'':' · deshabilitado')}));
+          const label=h('div',{class:'novo-ui-label'},h('span',{text:item.label}),h('small',{text:({button:'Botón',checkbox:'Casilla',combobox:'Lista',field:'Campo',link:'Enlace',menuitem:'Menú',radio:'Opción',slider:'Deslizador',tab:'Pestaña'} as Record<string,string>)[item.role]??'Control'}));
           const row=h('div',{class:'novo-ui-control'},label);
           if(item.enabled&&item.canFocus){
             const button=h('button',{type:'button',class:'novo-action-deny',text:'Enfocar','aria-label':'Enfocar '+item.label});
@@ -506,6 +506,9 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
       }
       actionPanel.append(list);
     }
+    const choosing=localWindows.length>0||localElements.length>0;
+    actionPanel.classList.toggle('desktop-choice',choosing);
+    if(State.desktopChoiceOpen!==choosing){State.desktopChoiceOpen=choosing;onHeightChange();}
     actionPanel.hidden=state.assistantActions.length===0&&!state.actionError&&!localExchange;
     log.scrollTop=log.scrollHeight;
     State.stateOverride=dictation?.isListening?'listening':busy?'thinking':localBusy?'working':(localWindows.length||localElements.length)?'question':null;State.notify();
@@ -610,10 +613,10 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     event.preventDefault();event.stopPropagation();cancelDesktop();void controller.cancel();
   }
   window.addEventListener('keydown',onEscape,true);
-  const stop=()=>{if(disposed)return;window.removeEventListener('keydown',onEscape,true);cancelDesktop();disposed=true;stopSettings?.();dictation?.dispose();playback.dispose();if(State.stateOverride==='listening'||localBusy||localWindows.length){State.stateOverride=null;State.notify();}controller.dispose();conversations.dispose();window.removeEventListener('beforeunload',stop);window.removeEventListener(NOVO_WAKE_EVENT,onWake);};
+  const stop=()=>{if(disposed)return;State.desktopChoiceOpen=false;window.removeEventListener('keydown',onEscape,true);cancelDesktop();disposed=true;stopSettings?.();dictation?.dispose();playback.dispose();if(State.stateOverride==='listening'||localBusy||localWindows.length){State.stateOverride=null;State.notify();}controller.dispose();conversations.dispose();window.removeEventListener('beforeunload',stop);window.removeEventListener(NOVO_WAKE_EVENT,onWake);};
   window.addEventListener('beforeunload',stop);
   void controller.loadAccount();
-  return {el,sync(){syncFile();if(State.view!=='prompt'){cancelDesktop();localWindows=[];localElements=[];++speechTurn;playback.stop();dictation?.cancel();}},focus:()=>input.focus(),dispose:stop};
+  return {el,sync(){syncFile();if(State.view!=='prompt'){State.desktopChoiceOpen=false;cancelDesktop();localWindows=[];localElements=[];++speechTurn;playback.stop();dictation?.cancel();}},focus:()=>input.focus(),dispose:stop};
 }
 
 // Explicit legacy fixture/advanced adapter; never a fallback for Novo account errors.

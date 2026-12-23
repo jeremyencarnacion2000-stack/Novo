@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { parseDesktopCommand as parse, executeDesktopCommand as execute, inspectDesktopWindow } from '../src/core/desktop-command.ts';
 import { installFakeDom } from './fakedom.mjs';
 import { internals } from './tauri.mjs';
+import {chatPromptHeight,islandSize} from '../src/core/layout.ts';
 
 const app={id:'editor',name:'Editor',available:true,canOpen:true,canRead:true,canControl:true};
 const win={id:'window-token',appId:'editor',title:'Editor window',minimized:false,maximized:false};
@@ -46,6 +47,12 @@ installFakeDom();
 const {buildPrompt}=await import('../src/views/chat.ts');
 const {State,DEFAULT_SETTINGS}=await import('../src/core/state.ts');
 const flush=()=>new Promise(r=>setTimeout(r,0));
+test('desktop choices grow only the expanded chat and stay within the island panel',()=>{
+  assert.equal(chatPromptHeight(0),240);
+  assert.equal(chatPromptHeight(0,true),300);
+  assert.equal(islandSize('expanded','prompt',0,true).h,300);
+  assert.equal(islandSize('compact','prompt',0,true).h,32);
+});
 test('real prompt keeps observed labels local and only performs a control change on explicit click',async()=>{
   State.settings={...DEFAULT_SETTINGS};State.view='prompt';State.droppedFile=null;
   const original=internals.invoke;const calls=[];
@@ -66,6 +73,7 @@ test('real prompt keeps observed labels local and only performs a control change
     view.el.querySelector('.send-btn').fire('click');await flush();await flush();
     const controls=view.el.querySelector('.novo-ui-controls');
     assert.ok(controls);
+    assert.equal(State.desktopChoiceOpen,true);
     assert.equal(calls.some(([cmd])=>cmd==='desktop_element_action'||cmd==='novo_chat_start'),false);
     const activate=controls.querySelector('.novo-action-approve');assert.ok(activate);
     activate.fire('click');activate.fire('click');await flush();await flush();
@@ -74,5 +82,6 @@ test('real prompt keeps observed labels local and only performs a control change
     assert.equal(actions[0][1].elementId,'control-token');
     assert.equal(actions[0][1].action,'toggle');
     assert.equal(view.el.querySelector('.novo-ui-controls'),null);
+    assert.equal(State.desktopChoiceOpen,false);
   }finally{view.dispose();internals.invoke=original;}
 });
