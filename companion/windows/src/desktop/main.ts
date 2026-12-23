@@ -1,3 +1,4 @@
+import { TwinAvatar } from "../mochi/twin-avatar";
 // The desktop Mochi's own window (mochi.html): draws him, and turns clicks and
 // drags on him into pokes, flights home, the wardrobe and a new spot. Port of
 // DesktopBotView + the mouse half of DesktopMochiController (DesktopMochi.swift).
@@ -33,6 +34,7 @@ const ASLEEP_FRAME_MS = 250;
 class DesktopMochi {
   private engine = new BotEngine();
   private canvas: HTMLCanvasElement;
+  private twinAvatar: TwinAvatar;
   private mode: DesktopMode = "off";
 
   private snap: DesktopSnapshot = {
@@ -63,6 +65,7 @@ class DesktopMochi {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
+    this.twinAvatar = new TwinAvatar(canvas,()=>this.schedule());
     const dpr = this.dpr();
     canvas.width = Math.round(PANEL_SIZE * dpr);
     canvas.height = Math.round(PANEL_SIZE * dpr);
@@ -83,6 +86,7 @@ class DesktopMochi {
       this.lastAgentActive = performance.now();
       this.wake();
       this.engine.triggerEmote(e.emote, e.duration);
+      this.twinAvatar.poke();
       this.schedule();
     });
     await onEvent<Point>(DESKTOP_EVENTS.cursor, (p) => this.notePointer(p));
@@ -125,6 +129,7 @@ class DesktopMochi {
       this.schedule();
       return;
     }
+    this.twinAvatar.hide();
     this.cancelPoke();
     this.press = null;
     this.dragging = false;
@@ -206,6 +211,8 @@ class DesktopMochi {
     }
     // No dancing: the Windows and Linux app has no music signal to dance to.
     engine.update(dt);
+    if(this.twinAvatar.render(this.asleep?'sleeping':this.snap.state,this.visible&&this.snap.outfit==='none',
+      {left:this.offset.x,top:this.offset.y,size:PANEL_SIZE}))return;
     const dpr = this.dpr();
     ctx.setTransform(dpr, 0, 0, dpr, SIDE * dpr, 0);
     ctx.clearRect(-SIDE, 0, PANEL_SIZE, PANEL_SIZE);

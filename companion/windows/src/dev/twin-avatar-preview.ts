@@ -1,6 +1,6 @@
 import { createAvatar } from '@bible-strong/avatar-web';
 import type { BotStateName } from '../core/layout';
-import { twinStates } from './twin-avatar-states';
+import { twinStates } from '../mochi/twin-avatar-states';
 import character from '../../design/novo-twin.avatar.json';
 
 const stage = document.querySelector<HTMLElement>('#stage')!;

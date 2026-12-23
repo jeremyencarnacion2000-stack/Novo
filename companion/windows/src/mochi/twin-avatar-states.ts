@@ -1,6 +1,6 @@
 import type { BotStateName } from '../core/layout';
 
-// Preview only. Translate Novo's actual state vocabulary into the Lab catalogue.
+// Translate Novo's actual state vocabulary into the Lab catalogue.
 // The renderer does not decide whether a task is executing or complete.
 export const twinStates = {
   idle: 'idle',

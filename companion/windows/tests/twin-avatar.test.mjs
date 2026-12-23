@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { characterOf, createAvatarEngine, setEngineState, advanceEngine, renderCharacterFrame, engineFrame, stateNames } from '@bible-strong/avatar-core';
-import { twinStates } from '../src/dev/twin-avatar-states.ts';
+import { twinStates } from '../src/mochi/twin-avatar-states.ts';
 import { BOT_STATES } from '../src/mochi/engine.ts';
 
 test('Novo owns the character and maps every actual Companion state to the pinned Lab catalogue', () => {

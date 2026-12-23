@@ -743,6 +743,7 @@ pub fn run() {
         .manage(recap::load())
         .manage(desktop_apps::WindowRegistry::default())
         .manage(desktop_apps::accessibility::ElementRegistry::default())
+        .manage(desktop_apps::vision::CaptureRegistry::default())
         .invoke_handler(tauri::generate_handler![
             voice::voice_choices,
             voice::voice_speak,
@@ -861,6 +862,11 @@ pub fn run() {
             desktop_apps::desktop_app_windows,
             desktop_apps::desktop_window_action,
             desktop_apps::desktop_elements,
+            desktop_apps::desktop_capture,
+            desktop_apps::desktop_analyze_capture,
+            desktop_apps::desktop_click_capture,
+            desktop_apps::desktop_capture_discard,
+            desktop_apps::planning::desktop_plan,
             desktop_apps::desktop_element_action,
         ])
         .setup(move |app| {

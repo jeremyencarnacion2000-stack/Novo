@@ -121,7 +121,7 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 
-Freefall · Windows target binding and protected titles
+Freefall · Windows target binding, protected titles and window-only WGC capture
 https://github.com/walidboulanouar/freefall/tree/5eacc6ac6225f3ae2a6d122ddeb70dbf8dff1f9d
 
 MIT License
@@ -146,7 +146,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Bible Strong Avatar Lab · Preview runtime packages (avatar-core and avatar-web 1.3.0)
+Bible Strong Avatar Lab · Production and preview runtime packages (avatar-core and avatar-web 1.3.0)
 https://github.com/smontlouis/bible-strong-avatar-lab/tree/ad8b23e1bb40e6148506cc787afa5162321c2e3f
 
 MIT License

@@ -18,6 +18,10 @@ pub struct ObservedControl {
     can_focus: bool,
     toggle_state: Option<String>,
     selected: Option<bool>,
+    #[serde(default)]
+    can_invoke: bool,
+    #[serde(default)]
+    can_set_text: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -36,6 +40,8 @@ pub struct ElementChoice {
     can_focus: bool,
     toggle_state: Option<String>,
     selected: Option<bool>,
+    can_invoke: bool,
+    can_set_text: bool,
 }
 #[derive(Serialize)]
 pub struct ElementSnapshot {
@@ -68,6 +74,9 @@ impl ObservedControl {
                 "tab",
             ]
             .contains(&self.role.as_str())
+            && (!self.can_invoke
+                || (self.enabled && ["button", "link", "menuitem"].contains(&self.role.as_str())))
+            && (!self.can_set_text || (self.enabled && self.role == "field"))
             && (!self.can_focus || (self.enabled && self.role != "field"))
             && self.toggle_state.as_deref().is_none_or(|state| {
                 self.role == "checkbox" && self.enabled && ["on", "off"].contains(&state)
@@ -118,6 +127,8 @@ impl ElementRegistry {
                     can_focus: control.can_focus,
                     toggle_state: control.toggle_state.clone(),
                     selected: control.selected,
+                    can_invoke: control.can_invoke,
+                    can_set_text: control.can_set_text,
                 };
                 held.insert(
                     id,
@@ -164,6 +175,8 @@ impl ElementGrant {
         let desired = match (mode, expected) {
             ("focus", _) if self.control.can_focus => None,
             ("select", _) if self.control.selected == Some(false) => None,
+            ("invoke", _) if self.control.can_invoke => None,
+            ("set-text", _) if self.control.can_set_text => None,
             ("toggle", Some("on")) => Some("off"),
             ("toggle", Some("off")) => Some("on"),
             _ => return Err(invalid()),
@@ -191,6 +204,7 @@ pub async fn inspect(
 pub async fn apply(
     grant: &ElementGrant,
     mode: &str,
+    text: Option<&str>,
     ticket: &novo_account::StreamTicket,
 ) -> Result<(), novo_account::SafeError> {
     #[derive(Deserialize)]
@@ -198,7 +212,20 @@ pub async fn apply(
     struct Receipt {
         verified: bool,
     }
-    let receipt: Receipt = run(grant.request(mode)?, ticket).await?;
+    let mut req = grant.request(mode)?;
+    if mode == "set-text" {
+        let value = text
+            .filter(|value| {
+                !value.is_empty()
+                    && value.encode_utf16().count() <= 512
+                    && !value.chars().any(char::is_control)
+            })
+            .ok_or_else(invalid)?;
+        req["text"] = serde_json::Value::String(value.to_owned());
+    } else if text.is_some() {
+        return Err(invalid());
+    }
+    let receipt: Receipt = run(req, ticket).await?;
     if !receipt.verified {
         return Err(novo_account::SafeError::new("unavailable"));
     }

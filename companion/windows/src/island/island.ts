@@ -1,3 +1,4 @@
+import { TwinAvatar } from "../mochi/twin-avatar";
 // The island: DOM shell, sizing animation, Mochi placement, mouse handling.
 // Mirrors IslandRootView.swift + IslandWindowController.swift.
 
@@ -54,6 +55,7 @@ export class Island {
   private contentEl!: HTMLElement;
   private viewsEl!: HTMLElement;
   private botCanvas!: HTMLCanvasElement;
+  private twinAvatar!: TwinAvatar;
   private botGlow!: HTMLElement;
   private greetingCanvas!: HTMLCanvasElement;
   private miniGrid!: HTMLElement;
@@ -328,6 +330,7 @@ export class Island {
     this.greetingCanvas.style.height = "150px";
 
     this.root.append(this.wakeStrip, this.islandEl);
+    this.twinAvatar = new TwinAvatar(this.botCanvas,()=>this.ensureRunning());
     this.applyGeometry();
   }
 
@@ -966,6 +969,7 @@ export class Island {
 
     const greetingActive = State.mode === "expanded" && State.view === "greeting";
     if (greetingActive) {
+      this.twinAvatar.hide();
       const gctx = this.greetingCanvas.getContext("2d");
       if (gctx) {
         const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1023,6 +1027,7 @@ export class Island {
     const away = State.mochiOnDesktop;
     const visible = p.opacity > 0 && !greetingActive && !this.uploadActive && !away;
     this.botCanvas.style.opacity = visible ? "1" : "0";
+    if (!visible) this.twinAvatar.hide();
 
     if (State.mode === "expanded" && State.view !== "uploading" && !greetingActive && !this.uploadActive && !away) {
       const d = p.diameter;
@@ -1088,6 +1093,10 @@ export class Island {
     this.engine.setOutfit(showOutfit ? outfit : "none", !inWardrobe);
 
     this.engine.update(dt);
+    const useTwin=this.botCanvas.style.opacity==='1' && !inWardrobe && (!showOutfit||outfit==='none') &&
+      !this.engine.bodyColor && this.engine.morph<0.01 && !State.fileDragOver;
+    const avatarSize=Math.max(12,w*0.94);
+    if(this.twinAvatar.render(State.effectiveState,useTwin,{left:this.botCx.value-avatarSize/2,top:this.botCy.value-avatarSize/2,size:avatarSize}))return;
     ctx.setTransform(dpr, 0, 0, dpr, BOT_SIDE * dpr, 0);
     ctx.clearRect(-BOT_SIDE, 0, wCss, hCss);
     this.engine.draw(ctx, w, hCss);

@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $req = [Console]::In.ReadToEnd() | ConvertFrom-Json
-if ($req.mode -notin @('inspect','focus','toggle','select')) { throw 'invalid_request' }
+if ($req.mode -notin @('inspect','focus','toggle','select','invoke','set-text')) { throw 'invalid_request' }
 $targetPid = [int]$req.targetPid
 $hwnd = [IntPtr]::new([long]$req.hwnd)
 function Get-Root {
@@ -42,6 +42,8 @@ while ($queue.Count -gt 0 -and $visited -lt 180 -and $rows.Count -lt 48) {
         $type = $c.ControlType.Id
         $role = $roles[$type]
         if ($item.depth -gt 0 -and $role -and !$c.IsOffscreen) {
+            $rawName = [string]$c.Name
+            if ($rawName -match '(?i)password|passcode|contrase|credential|secreto|secret|pin\b|one.time.code|api.key|credit.card|tarjeta') { continue }
             $name = if ($role -eq 'field') {'Campo de texto'} else { [string]$c.Name }
             $name = ($name -replace '[\p{Cc}\p{Cf}]',' ').Trim()
             if ($name.Length -gt 160) { $name = $name.Substring(0,160) }
@@ -60,7 +62,11 @@ while ($queue.Count -gt 0 -and $visited -lt 180 -and $rows.Count -lt 48) {
                 if ($role -in @('tab','radio') -and $c.IsEnabled -and $node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$selection)) {
                     $selectedState = [bool]$selection.Current.IsSelected
                 }
-                $row = [pscustomobject]@{runtimeId=$runtimeId;label=$name;role=$role;enabled=[bool]$c.IsEnabled;canFocus=[bool]($c.IsEnabled -and $c.IsKeyboardFocusable -and $role -ne 'field');toggleState=$toggle;selected=$selectedState}
+                $invoker = $null
+                $canInvoke = $c.IsEnabled -and $role -in @('button','link','menuitem') -and $node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$invoker)
+                $field = $null
+                $canSetText = $c.IsEnabled -and $role -eq 'field' -and $node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$field) -and !$field.Current.IsReadOnly
+                $row = [pscustomobject]@{runtimeId=$runtimeId;label=$name;role=$role;enabled=[bool]$c.IsEnabled;canFocus=[bool]($c.IsEnabled -and $c.IsKeyboardFocusable -and $role -ne 'field');toggleState=$toggle;selected=$selectedState;canInvoke=[bool]$canInvoke;canSetText=[bool]$canSetText}
                 $rows.Add($row)
                 if ($req.mode -ne 'inspect' -and ($runtimeId -join ',') -ceq (@($req.runtimeId) -join ',') -and $row.label -ceq [string]$req.label -and $row.role -ceq [string]$req.role) {
                     $matching.Add(@{node=$node;row=$row})
@@ -96,6 +102,19 @@ if ($req.mode -eq 'focus') {
     if (!$node.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern,[ref]$selection) -or $selection.Current.IsSelected) { throw 'stale_state' }
     $selection.Select()
     if (!$selection.Current.IsSelected) { throw 'unconfirmed_action' }
+} elseif ($req.mode -eq 'invoke') {
+    $p = $null
+    if (!$selected.row.canInvoke -or !$node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$p)) { throw 'unsupported_action' }
+    $p.Invoke()
+    # Invoke is acknowledged, not proof of a resulting app or remote state.
+    [Console]::Write('{"verified":true}')
+    exit 0
+} elseif ($req.mode -eq 'set-text') {
+    $p = $null
+    $value = [string]$req.text
+    if (!$selected.row.canSetText -or !$value -or $value.Length -gt 512 -or $value -match '[\p{Cc}\p{Cf}]' -or !$node.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern,[ref]$p) -or $p.Current.IsReadOnly) { throw 'unsupported_action' }
+    $p.SetValue($value)
+    if ($node.Current.IsPassword -or [string]$p.Current.Value -cne $value) { throw 'unconfirmed_action' }
 } else {
     if ($selected.row.role -ne 'checkbox' -or $req.expected -notin @('on','off') -or $req.desired -notin @('on','off') -or $req.expected -eq $req.desired) { throw 'unsupported_action' }
     $p = $null

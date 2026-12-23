@@ -62,7 +62,19 @@ El dictado del Companion 0.2.16 usa whisper.cpp y Silero locales. Descarga recur
 
 La rama de integración reúne las mejoras pendientes de voz y control con el Novo web actual. Acepta órdenes acotadas de apertura y ajuste de una misma ventana (por ejemplo, «Abre Codex y maximízalo») y consultas de proyectos de Novo sin exigir una carpeta local cuando la cuenta autoriza la lectura. El control conserva la verificación nativa de permisos incluso si el catálogo de modelos falla.
 
-La identidad y el mapa de repositorios se documentan en [Novo Desktop Integration](../../docs/architecture/NOVO_DESKTOP_INTEGRATION.md). El personaje del laboratorio Avatar Lab se puede probar en `/design/twin-avatar.html` desde Vite, sin acceso a cuenta ni dispositivos.
+La identidad y el mapa de repositorios se documentan en [Novo Desktop Integration](../../docs/architecture/NOVO_DESKTOP_INTEGRATION.md). El renderizador MIT de Avatar Lab usa ahora el personaje propio de Novo en la isla y el escritorio. Las animaciones especiales de vestuario, carga de archivos y el Canvas de respaldo se conservan. La galería `/design/twin-avatar.html` también permite revisar sus estados sin acceso a cuenta ni dispositivos.
+
+### Prueba de Novo Companion 0.2.19
+
+En la laptop de destino instala el paquete Windows correspondiente al commit de la versión, conecta tu cuenta y habilita lectura/control únicamente en las apps que quieras usar.
+
+- «Abre Bloc de notas y maximízalo».
+- «Inspecciona Bloc de notas»: los controles compatibles de UI Automation permiten enfocar, seleccionar, alternar, activar y reemplazar texto no protegido. No se envían teclas globales ni se leen contraseñas.
+- «Captura Bloc de notas»: una imagen PNG de la ventana seleccionada en memoria, nunca del monitor completo. Si la geometría es compatible, selecciona un punto y confirma un clic dirigido. Se rechaza si la ventana/captura cambió, está cubierta o el control no es compatible con el DPI requerido.
+- «Enviar captura a IA y analizar»: autorización separada para compartir esa única imagen con Novo web y Gemini; el servidor requiere el permiso de lectura, control y chat. No se guarda en la conversación. Requiere proveedor visual configurado y disponible.
+- «Planifica: abre Bloc de notas; abre Calculadora; enfoca Bloc de notas» muestra pasos explícitos. «Planifica organizar mis aplicaciones para trabajar» permite solicitar al proveedor de IA de Novo una propuesta usando los nombres de hasta 128 apps autorizadas. El plan debe aprobarse antes de ejecutarse. Límite: seis pasos de apertura, ajuste e inspección de ventanas, con una posible consulta final de proyecto de Novo. No ejecuta scripts, automatización arbitraria ni acciones externas sin revisión.
+
+El avatar y recursos de voz se incluyen en el paquete; no se requiere el código fuente en la laptop de destino. La prueba con voz, las capturas WGC, el clic y los proveedores UI Automation reales deben confirmarse en Windows sobre las apps instaladas. Las comprobaciones automatizadas no prueban todos los proveedores de accesibilidad, versiones de Windows o controladores gráficos.
 
 ## Estado de las comprobaciones
 

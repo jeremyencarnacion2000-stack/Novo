@@ -2,6 +2,8 @@
 pub mod accessibility;
 mod catalog;
 mod freefall;
+pub mod planning;
+pub mod vision;
 use crate::{novo_account, settings, Shared};
 use catalog::App;
 use freefall::WindowTarget;
@@ -601,18 +603,205 @@ pub async fn desktop_elements(
     result
 }
 #[tauri::command]
+pub async fn desktop_capture(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+    registry: State<'_, WindowRegistry>,
+    captures: State<'_, vision::CaptureRegistry>,
+    window_id: String,
+    request_id: String,
+) -> Result<vision::WindowImage, novo_account::SafeError> {
+    if window.label() != "island"
+        || uuid::Uuid::parse_str(&window_id).is_err()
+        || uuid::Uuid::parse_str(&request_id).is_err()
+    {
+        return Err(novo_account::SafeError::new("invalid_request"));
+    }
+    captures.clear();
+    let target = registry
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&window_id)
+        .ok_or_else(|| novo_account::SafeError::new("invalid_request"))?;
+    let ticket = shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .begin_stream(request_id)?;
+    let result = async {
+        let app = resolve_app(&target.1)?;
+        authorize_accessibility(&shared, &app).await?;
+        if target.2.elapsed() > Duration::from_secs(30) {
+            return Err(novo_account::SafeError::new("request_expired"));
+        }
+        #[cfg(windows)]
+        {
+            windows::validate_accessibility_target(target.0, &app)?;
+            let image = vision::capture(target.0, &ticket).await?;
+            if !shared
+                .novo_account
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .accepts(&ticket)
+            {
+                return Err(novo_account::SafeError::new("cancelled"));
+            }
+            windows::validate_accessibility_target(target.0, &app)?;
+            Ok(captures.replace(image, target.0, app.id, ticket.epoch))
+        }
+        #[cfg(not(windows))]
+        {
+            Err(safe_error())
+        }
+    }
+    .await;
+    shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .finish_stream(&ticket);
+    result
+}
+#[tauri::command]
+pub async fn desktop_analyze_capture(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+    captures: State<'_, vision::CaptureRegistry>,
+    capture_id: String,
+    request_id: String,
+) -> Result<String, novo_account::SafeError> {
+    if window.label() != "island"
+        || uuid::Uuid::parse_str(&capture_id).is_err()
+        || uuid::Uuid::parse_str(&request_id).is_err()
+    {
+        return Err(novo_account::SafeError::new("invalid_request"));
+    }
+    let auth = novo_account::verify_account(&shared).await?;
+    if !auth.capabilities.ai_chat {
+        return Err(novo_account::SafeError::new("permission_required"));
+    }
+    let access = novo_account::access_context(&shared).await?;
+    let mut ticket = {
+        let mut runtime = shared
+            .novo_account
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if runtime.epoch != access.epoch {
+            return Err(novo_account::SafeError::new("cancelled"));
+        }
+        runtime.begin_stream(request_id)?
+    };
+    let result=async {
+        let grant=captures.take(&capture_id,ticket.epoch)?;
+        let app=resolve_app(&grant.app_id)?;
+        authorize_accessibility(&shared,&app).await?;
+        #[cfg(windows)]
+        windows::validate_accessibility_target(grant.target,&app)?;
+        #[cfg(not(windows))]
+        return Err(safe_error());
+        if *ticket.cancelled.borrow(){return Err(novo_account::SafeError::new("cancelled"));}
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Analysis { text:String }
+        let fetch=async {
+            let response=novo_account::client(30)?.post(format!("{}/api/companion/desktop/vision",access.origin))
+                .header("X-Novo-Device-Id",&access.device_id).bearer_auth(&access.token)
+                .json(&serde_json::json!({"image":grant.image.data_url})).send().await.map_err(|_|novo_account::SafeError::new("offline"))?;
+            novo_account::read_json::<Analysis>(response,32_768).await
+        };
+        let output=tokio::select! {result=fetch=>result?,_=ticket.cancelled.changed()=>return Err(novo_account::SafeError::new("cancelled"))};
+        if !shared.novo_account.lock().unwrap_or_else(std::sync::PoisonError::into_inner).accepts(&ticket)||output.text.trim().is_empty()||output.text.chars().count()>2500{
+            return Err(safe_error());
+        }
+        Ok(output.text)
+    }.await;
+    shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .finish_stream(&ticket);
+    result
+}
+#[tauri::command]
+pub async fn desktop_click_capture(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+    captures: State<'_, vision::CaptureRegistry>,
+    capture_id: String,
+    request_id: String,
+    x: u32,
+    y: u32,
+) -> Result<(), novo_account::SafeError> {
+    if window.label() != "island"
+        || uuid::Uuid::parse_str(&capture_id).is_err()
+        || uuid::Uuid::parse_str(&request_id).is_err()
+    {
+        return Err(novo_account::SafeError::new("invalid_request"));
+    }
+    let ticket = shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .begin_stream(request_id)?;
+    let result = async {
+        let grant = captures.take(&capture_id, ticket.epoch)?;
+        let app = resolve_app(&grant.app_id)?;
+        authorize_accessibility(&shared, &app).await?;
+        #[cfg(windows)]
+        {
+            windows::validate_accessibility_target(grant.target, &app)?;
+            let fresh = vision::capture(grant.target, &ticket).await?;
+            if !shared
+                .novo_account
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .accepts(&ticket)
+            {
+                return Err(novo_account::SafeError::new("cancelled"));
+            }
+            windows::validate_accessibility_target(grant.target, &app)?;
+            if !permissions(&shared, &app).read || !permissions(&shared, &app).control {
+                return Err(novo_account::SafeError::new("permission_required"));
+            }
+            vision::click_snapshot(&grant, &fresh, x, y)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(safe_error())
+        }
+    }
+    .await;
+    shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .finish_stream(&ticket);
+    result
+}
+#[tauri::command]
+pub fn desktop_capture_discard(
+    window: tauri::WebviewWindow,
+    captures: State<'_, vision::CaptureRegistry>,
+) {
+    if window.label() == "island" {
+        captures.clear();
+    }
+}
+#[tauri::command]
 pub async fn desktop_element_action(
     window: tauri::WebviewWindow,
     shared: State<'_, Shared>,
     elements: State<'_, accessibility::ElementRegistry>,
     element_id: String,
     action: String,
+    text: Option<String>,
     request_id: String,
 ) -> Result<(), novo_account::SafeError> {
     if window.label() != "island"
         || uuid::Uuid::parse_str(&element_id).is_err()
         || uuid::Uuid::parse_str(&request_id).is_err()
-        || !["focus", "toggle", "select"].contains(&action.as_str())
+        || !["focus", "toggle", "select", "invoke", "set-text"].contains(&action.as_str())
     {
         return Err(novo_account::SafeError::new("invalid_request"));
     }
@@ -639,7 +828,7 @@ pub async fn desktop_element_action(
         #[cfg(windows)]
         {
             windows::validate_accessibility_target(grant.target, &app)?;
-            accessibility::apply(&grant, &action, &ticket).await?;
+            accessibility::apply(&grant, &action, text.as_deref(), &ticket).await?;
             windows::validate_accessibility_target(grant.target, &app)
         }
         #[cfg(not(windows))]

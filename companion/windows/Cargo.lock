@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "coucou-hook"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "libc",
  "serde_json",
@@ -2341,12 +2341,14 @@ dependencies = [
 
 [[package]]
 name = "novo-companion"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "gtk",
  "keyring",
  "libc",
+ "png 0.17.16",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
