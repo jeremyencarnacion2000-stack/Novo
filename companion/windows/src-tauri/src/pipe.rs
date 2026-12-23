@@ -206,6 +206,9 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
         .unwrap_or_default()
         .to_string();
 
+    // Only the authenticated local hook relay can establish this provenance.
+    // The Codex resume command later requires this exact observed ID and cwd.
+    crate::codex_sessions::observe_hook(&payload);
     note_session_window(&pipe, &payload, &event);
     // Counts for the weekly recap — never the command, path or prompt itself.
     crate::recap::observe(&app, &payload);

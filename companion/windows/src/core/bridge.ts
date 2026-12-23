@@ -20,7 +20,10 @@ export interface NovoWorkContext {
   canClear: boolean;
 }
 export interface NovoContextFolder {id:string;name:string}
-export interface DesktopAppChoice {id:string;name:string;available:boolean;allowed:boolean}
+export interface DesktopAppChoice {id:string;name:string;available:boolean;allowed:boolean;canOpen:boolean;canControl:boolean;canRead:boolean}
+export interface DesktopElementChoice {id:string;label:string;role:string;enabled:boolean;canFocus:boolean;toggleState:"on"|"off"|null;selected:boolean|null;canInvoke?:boolean;canSetText?:boolean}
+export interface DesktopWindowImage {id?:string;canClick?:boolean;dataUrl:string;width:number;height:number}
+export interface DesktopElementSnapshot {controls:DesktopElementChoice[];truncated:boolean}
 export interface DesktopWindowChoice {id:string;appId:string;title:string;minimized:boolean;maximized:boolean}
 export interface LocalProjectArtifact {id:string;summary:string;baseCommit:string|null;changedPaths:string[];verificationStatus:'passed'|'failed'|'not_run'|null;modifiedAt:string|null;workspaceReady:boolean;patchReady:boolean}
 
@@ -84,6 +87,12 @@ export const Bridge = {
   openSession: (sessionId: string | null, path: string | null) =>
     call<boolean>("open_session", { sessionId, path }),
 
+  /** Reopens one exact Codex CLI session by UUID; it does not send a prompt. */
+  checkCodexSessionResume: (sessionId: string) =>
+    callOrThrow<void>("codex_session_resume_check", { sessionId }),
+  codexResumeSession: (sessionId: string) =>
+    callOrThrow<{ state: "launched_unverified" }>("codex_resume_session", { sessionId }),
+
   /** The Claude desktop app, for the Claude Desktop pill (Windows only). */
   openClaudeDesktop: () => call<boolean>("open_claude_desktop"),
 
@@ -95,11 +104,20 @@ export const Bridge = {
   openSettingsWindow: (section?:'account'|'assistant'|'connections'|'desktop') => call<void>("open_settings_window",{section:section??null}),
   openNovo: () => call<void>("companion_panel_open"),
   novoAccountStatus: () => IS_TAURI ? novoCall<NativeAccountStatus>('novo_account_status') : Promise.resolve<NativeAccountStatus>({state:'demo',authorization:null,lastVerifiedAt:null,revocationPending:false}),
-  desktopAppCatalog: () => callOrThrow<DesktopAppChoice[]>('desktop_app_catalog'),
+  desktopAppCatalog: (refresh=false,codexOnly=false) => callOrThrow<DesktopAppChoice[]>('desktop_app_catalog',{refresh,codexOnly}),
+  desktopAppPermissionsSet: (appId:string,permissions:{open:boolean;control:boolean;read:boolean}) => callOrThrow<{app:DesktopAppChoice;policy:Settings['desktopPolicy']}>('desktop_app_permissions_set',{appId,permissions}),
   desktopAppAllowedSet: (appId:string,enabled:boolean) => callOrThrow<string[]>('desktop_app_allowed_set',{appId,enabled}),
-  desktopAppOpen: (appId:string) => callOrThrow<void>('desktop_app_open',{appId}),
+  desktopAppOpen: (appId:string,requestId?:string) => callOrThrow<{kind:string;focus?:'not_confirmed'}>('desktop_app_open',{appId,requestId:requestId??null}),
+  desktopActionCancel: (requestId:string) => callOrThrow<void>('desktop_action_cancel',{requestId}),
   desktopAppWindows: (appId:string) => callOrThrow<DesktopWindowChoice[]>('desktop_app_windows',{appId}),
-  desktopWindowAction: (windowId:string,action:'focus'|'minimize'|'maximize'|'restore') => callOrThrow<void>('desktop_window_action',{windowId,action}),
+  desktopPlan: (goal:string,requestId:string) => callOrThrow<unknown>('desktop_plan',{goal,requestId}),
+  desktopClickCapture: (captureId:string,requestId:string,x:number,y:number) => callOrThrow<void>('desktop_click_capture',{captureId,requestId,x,y}),
+  desktopAnalyzeCapture: (captureId:string,requestId:string) => callOrThrow<string>('desktop_analyze_capture',{captureId,requestId}),
+  desktopCaptureDiscard: () => callOrThrow<void>('desktop_capture_discard'),
+  desktopCapture: (windowId:string,requestId:string) => callOrThrow<DesktopWindowImage>('desktop_capture',{windowId,requestId}),
+  desktopElements: (windowId:string,requestId:string) => callOrThrow<DesktopElementSnapshot>('desktop_elements',{windowId,requestId}),
+  desktopElementAction: (elementId:string,action:'focus'|'toggle'|'select'|'invoke'|'set-text',requestId:string,text?:string) => callOrThrow<void>('desktop_element_action',{elementId,action,requestId,text:text??null}),
+  desktopWindowAction: (windowId:string,action:'focus'|'minimize'|'maximize'|'restore',requestId?:string) => callOrThrow<void>('desktop_window_action',{windowId,action,requestId:requestId??null}),
   novoChatModels: () => novoCall<NovoChatModel[]>('novo_chat_models'),
   projectWorkRuntimes: () => novoCall<import('./project-work').ProjectWorkRuntime[]>('project_work_runtimes'),
   projectWorkArtifacts: () => callOrThrow<LocalProjectArtifact[]>('project_work_artifacts'),
@@ -112,6 +130,11 @@ export const Bridge = {
   voiceChoices: () => callOrThrow<import('./local-speech').LocalVoice[]>('voice_choices'),
   voiceSpeak: (requestId:string,text:string) => callOrThrow<void>('voice_speak',{requestId,text}),
   voiceStop: (requestId:string) => callOrThrow<void>('voice_stop',{requestId}),
+  voiceWakeWait: (requestId:string) => callOrThrow<boolean>('voice_wake_wait',{requestId}),
+  voiceWakeCancel: (requestId:string) => callOrThrow<void>('voice_wake_cancel',{requestId}),
+  voiceInputStart: (requestId:string) => callOrThrow<void>('voice_input_start',{requestId}),
+  voiceInputFinish: (requestId:string) => callOrThrow<void>('voice_input_finish',{requestId}),
+  voiceInputCancel: (requestId:string) => callOrThrow<void>('voice_input_cancel',{requestId}),
   decideAssistantAction: (id:string,revision:number,decision:'confirm'|'deny') => novoCall<NovoAssistantAction>('novo_assistant_action_decide',{id,revision,decision}),
   novoWorkContextGet: () => novoCall<{context:NovoWorkContext|null}>('companion_work_context_get'),
   novoWorkContextSave: (input:NovoWorkContextInput) => novoCall<{context:NovoWorkContext}>('companion_work_context_save',{input}),

@@ -94,3 +94,17 @@ test('a complete morph omits chest decoration and retains the original face', as
   assert.ok(!commands.some(c => c.op === 'fillStyle' && ['#34d399', '#f5a524'].includes(c.args[0])));
   assert.equal(commands.filter(c => c.op === 'save').length, commands.filter(c => c.op === 'restore').length);
 });
+
+test('the Twin shows local listening, planning and execution without reusing one indicator',async()=>{
+  const {drawTwinSignal}=await import('../src/mochi/novo-art.ts');
+  function signal(state,time=0){
+    const {ctx,commands}=createRecordingCanvas();
+    drawTwinSignal(ctx,state,15,time);
+    return commands;
+  }
+  assert.equal(signal('listening').filter(c=>c.op==='lineTo').length,6);
+  assert.equal(signal('thinking').filter(c=>c.op==='arc').length,2);
+  assert.notDeepEqual(signal('thinking'),signal('working'));
+  assert.notDeepEqual(signal('listening'),signal('listening',.5));
+  assert.deepEqual(signal('thinking',NaN),[]);
+});

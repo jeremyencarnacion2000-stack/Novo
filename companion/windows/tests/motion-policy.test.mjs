@@ -17,7 +17,7 @@ test('reduced motion is a non-mutating presentation policy, never a new state en
   finally { delete globalThis.matchMedia; }
 });
 
-test('reduced-motion badges stay anchored to the presented body, without changing state', async () => {
+test('reduced-motion Twin signals and legacy outfit badges stay anchored to the presented body, without changing state', async () => {
   const { BotEngine, BOT_STATES } = await import('../src/mochi/engine.ts');
   globalThis.Path2D = RecordingPath;
   const bot = new BotEngine(); bot.badge = BOT_STATES.thinking.badge; bot.badgeS = 1;
@@ -26,7 +26,11 @@ test('reduced-motion badges stay anchored to the presented body, without changin
   bot.draw(ctx, 66, 66, 'reduced');
   const translates = commands.filter(c => c.op === 'translate');
   const R = 66 * .3, cx = 33 + bot.ox * R, cy = 33 + bot.particleOverhang / 2 + bot.oy * R + R * .06;
-  assert.deepEqual(translates.at(-1).args, [cx - R * .72, cy - R * .72]);
+  assert.deepEqual(translates.at(-1).args, [cx, cy]);
+  bot.outfit = 'witchHat';
+  const dressed = createRecordingCanvas();
+  bot.draw(dressed.ctx, 66, 66, 'reduced');
+  assert.deepEqual(dressed.commands.filter(c => c.op === 'translate').at(-1).args, [cx - R * .72, cy - R * .72]);
   assert.equal(bot.sx, 1.2); assert.equal(bot.sy, .7);
 });
 

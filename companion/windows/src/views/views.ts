@@ -6,6 +6,7 @@ import { h, svg, clear, dot } from "./dom";
 import { ICONS } from "./icons";
 import { Ticker } from "./ticker";
 import { State, type AgentTask } from "../core/state";
+import { codexSessionId } from "../core/codex-session";
 import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../mochi/minibots";
 import { buildPrompt } from "./chat";
@@ -32,6 +33,8 @@ export interface ViewActions {
   foldApproval(): void;
   setFocus(id: string): void;
   openTerminal(): void;
+  /** Reopens the exact Codex CLI session after an identity-specific confirmation. */
+  resumeCodexSession(): void;
   /** The ↗ button: opens whatever the focused pill points at. */
   openTarget(): void;
   openUrl(url: string): void;
@@ -624,8 +627,12 @@ function buildFinished(actions: ViewActions): ViewHost {
   const who = h("div");
   const title = h("div", { class: "title one-line" });
   const open = btn(tl("Open terminal"), "primary", () => actions.openTerminal());
+  const resume = btn(tl("Resume exact Codex chat"), "secondary", () => actions.resumeCodexSession());
+  resume.hidden = true;
+  resume.style.display = "none";
   const row = h("div", { class: "actions" },
     open,
+    resume,
     btn(tl("OK"), "secondary", () => actions.collapse()),
   );
   const el = h("div", { class: "view" }, card("green", stack(116, 16, who, title, row)));
@@ -642,6 +649,9 @@ function buildFinished(actions: ViewActions): ViewHost {
       const label = task?.id === "agent_claude-desktop" ? t("Open Claude") : t("Open terminal");
       const span = open.firstElementChild as HTMLElement;
       if (span.textContent !== label) span.textContent = label;
+      const canResume = codexSessionId(task) !== null;
+      resume.hidden = !canResume;
+      resume.style.display = canResume ? "" : "none";
     },
   };
 }

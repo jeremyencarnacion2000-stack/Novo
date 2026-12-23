@@ -1,8 +1,8 @@
-// Novo's own character, drawn on the existing Coucou motion engine.
+// Novo's Twin character. Geometry is shared with the tray and app icons.
 import type { EyeShape } from "./engine";
 import { getNovoGeometry, NOVO_PALETTE, type NovoDetail, type NovoOval } from "./novo-geometry";
 export { novoBodyPoint } from "./novo-geometry";
-export const NOVO_TOP = "#404249";
+export const NOVO_TOP = "#326451";
 export const NOVO_BOTTOM = NOVO_PALETTE.shell;
 export const NOVO_EYE = NOVO_PALETTE.eye;
 
@@ -21,9 +21,11 @@ export function drawNovoFeatures(x: CanvasRenderingContext2D, rx: number, ry: nu
   if (!g || ![options.morph, options.faceX, options.faceY].every(Number.isFinite)) return;
   const m = Math.max(0, Math.min(1, options.morph));
   x.save(); x.globalAlpha *= 1 - m; x.fillStyle = NOVO_PALETTE.shell;
-  for (const antenna of g.antennae) {
+  for (const [index,antenna] of g.antennae.entries()) {
+    x.fillStyle = index ? NOVO_PALETTE.leaf : NOVO_PALETTE.bud;
     x.beginPath(); antenna.forEach((p, i) => i ? x.lineTo(p.x, p.y) : x.moveTo(p.x, p.y)); x.closePath(); x.fill();
   }
+  x.fillStyle = NOVO_PALETTE.shell;
   for (const foot of g.feet) ellipse(x, foot);
   x.restore(); x.save();
   x.clip(novoBodyPath(rx, ry));
@@ -85,6 +87,34 @@ export function drawNovoEye(x: CanvasRenderingContext2D, shape: EyeShape, w: num
         if (!a) x.moveTo(Math.cos(aa) * r, Math.sin(aa) * r); else x.lineTo(Math.cos(aa) * r, Math.sin(aa) * r);
       }
       x.stroke(); break;
+  }
+  x.restore();
+}
+
+
+// The two arcs track the assistant's actual phase. The listening bars are
+// a state indicator only, never a rendering of microphone samples.
+export function drawTwinSignal(x: CanvasRenderingContext2D, state: string, r: number, t: number) {
+  if (!Number.isFinite(t) || !Number.isFinite(r) || r <= 0) return;
+  x.save();
+  x.lineWidth = Math.max(1, r * .082);
+  x.lineCap = "round";
+  if (state === "listening") {
+    x.strokeStyle = NOVO_PALETTE.leaf;
+    for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const offset = side * r * (1.16 + i * .15);
+      const height = r * (.075 + (i === 1 ? .23 : .12) * (.65 + .35 * Math.sin(7 * t + i)));
+      x.beginPath(); x.moveTo(offset, -height); x.lineTo(offset, height); x.stroke();
+    }
+  } else {
+    const acting = state === "working";
+    x.scale(1, acting ? .74 : .88);
+    const phase = acting ? 3.3 * t : 1.6 * t;
+    for (const i of [0, 1]) {
+      const start = phase + Math.PI * i;
+      x.strokeStyle = i ? NOVO_PALETTE.leaf : NOVO_PALETTE.face;
+      x.beginPath(); x.arc(0, 0, 1.31 * r, start, start + (acting ? 1.42 : .83)); x.stroke();
+    }
   }
   x.restore();
 }

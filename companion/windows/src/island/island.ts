@@ -1,3 +1,4 @@
+import { TwinAvatar } from "../mochi/twin-avatar";
 // The island: DOM shell, sizing animation, Mochi placement, mouse handling.
 // Mirrors IslandRootView.swift + IslandWindowController.swift.
 
@@ -12,6 +13,7 @@ import {
 } from "../core/layout";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
+import { codexSessionId, confirmedCodexSessionId } from "../core/codex-session";
 import { BotEngine, hexToRGB } from "../mochi/engine";
 import { Greeting } from "../mochi/greeting";
 import { createMiniBot, pruneMiniBots, syncMiniBotStates, tickMiniBots } from "../mochi/minibots";
@@ -21,6 +23,7 @@ import { USC, UploadSeq } from "../upload/sequence";
 import { closePlanCard, openPlanColor, planCardOpen } from "../views/usage";
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
 import { h } from "../views/dom";
+import { t } from "../i18n/i18n";
 import { IslandStateMachine } from "./fsm";
 import { refreshHookPills } from "./integrations";
 import { DesktopLink } from "./desktop";
@@ -52,6 +55,7 @@ export class Island {
   private contentEl!: HTMLElement;
   private viewsEl!: HTMLElement;
   private botCanvas!: HTMLCanvasElement;
+  private twinAvatar!: TwinAvatar;
   private botGlow!: HTMLElement;
   private greetingCanvas!: HTMLCanvasElement;
   private miniGrid!: HTMLElement;
@@ -83,6 +87,7 @@ export class Island {
   private collapsed = false;
   private collapseTimer: number | null = null;
   private wasInIsland = false;
+  private quietOpen = false;
   /** Last shape handed to Rust for the click-through test. */
   private pushedRect = { x: -1, y: -1, w: -1, h: -1 };
 
@@ -169,6 +174,35 @@ export class Island {
         // Sessions from the Claude desktop app live there, not in a terminal.
         if (task?.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else void Bridge.openSession(task?.sessionId ?? null, task?.sessionCwd ?? null);
+      },
+      resumeCodexSession: () => {
+        const task = State.focusTask;
+        const sessionId = codexSessionId(task);
+        if (!sessionId) return;
+        const showResumeError = (error: unknown) => {
+          const reason = String(error);
+          if (reason.includes("session_not_observed")) {
+            window.alert(t("Novo has not observed this exact Codex session on this device yet. It will not resume the session until its hook reports the session and project folder."));
+          } else if (reason.includes("session_workspace_unavailable")) {
+            window.alert(t("The project folder reported for this Codex session is no longer available. Novo did not open another folder."));
+          } else if (reason.includes("launch_failed")) {
+            window.alert(t("Windows could not start the Codex CLI process. No session was confirmed open."));
+          } else {
+            window.alert(t("Codex could not start the selected session. Check that the Codex CLI is installed."));
+          }
+        };
+        // Check provenance before asking the user to confirm. The native launch
+        // command repeats this check to close the race with an evicted session.
+        void Bridge.checkCodexSessionResume(sessionId).then(() => {
+          const confirmed = confirmedCodexSessionId(task, (id) => window.confirm(t(
+            "Resume this exact Codex session? The selected session ID is {id}. A terminal will open; no message will be sent.",
+            { id },
+          )));
+          if (!confirmed) return;
+          return Bridge.codexResumeSession(confirmed).then(() => {
+            window.alert(t("Codex process started for session {id}; Novo cannot verify that the chat opened. Check the terminal before continuing.", { id: confirmed }));
+          });
+        }).catch(showResumeError);
       },
       // The ↗ button — same targets as openAgentTarget() on macOS.
       openTarget: () => {
@@ -296,6 +330,7 @@ export class Island {
     this.greetingCanvas.style.height = "150px";
 
     this.root.append(this.wakeStrip, this.islandEl);
+    this.twinAvatar = new TwinAvatar(this.botCanvas,()=>this.ensureRunning());
     this.applyGeometry();
   }
 
@@ -344,7 +379,7 @@ export class Island {
     const prev = State.mode;
     if (mode === prev) return;
     State.mode = mode;
-    if (mode === "expanded") Sound.play("open");
+    if (mode === "expanded" && !this.quietOpen) Sound.play("open");
     if (prev === "expanded") {
       Sound.play("close");
       // A folded card is still waiting: it keeps the island pinned.
@@ -416,10 +451,16 @@ export class Island {
   }
 
   /** Alert from the hook server: open on this view. Pinned alerts never auto-close. */
-  alert(view: IslandViewName) {
-    this.fsm.pinned = State.isPinned;
-    this.fsm.forceHome();
-    this.expand(view);
+  alert(view: IslandViewName, { quiet = false } = {}) {
+    const previous = this.quietOpen;
+    this.quietOpen ||= quiet;
+    try {
+      this.fsm.pinned = State.isPinned;
+      this.fsm.forceHome();
+      this.expand(view);
+    } finally {
+      this.quietOpen = previous;
+    }
   }
 
   reveal() {
@@ -611,7 +652,7 @@ export class Island {
   // ── Geometry ────────────────────────────────────────────────────────────────
 
   private targetSize(): { w: number; h: number; r: number } {
-    let { w, h } = islandSize(State.mode, State.view, State.chatHistory.length);
+    let { w, h } = islandSize(State.mode, State.view, State.chatHistory.length, State.desktopChoiceOpen);
     if (State.mode === "expanded" && State.view === "question" && State.pendingApproval?.questions) {
       h = QUESTION_PICKER_H;
     }
@@ -928,6 +969,7 @@ export class Island {
 
     const greetingActive = State.mode === "expanded" && State.view === "greeting";
     if (greetingActive) {
+      this.twinAvatar.hide();
       const gctx = this.greetingCanvas.getContext("2d");
       if (gctx) {
         const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -985,6 +1027,7 @@ export class Island {
     const away = State.mochiOnDesktop;
     const visible = p.opacity > 0 && !greetingActive && !this.uploadActive && !away;
     this.botCanvas.style.opacity = visible ? "1" : "0";
+    if (!visible) this.twinAvatar.hide();
 
     if (State.mode === "expanded" && State.view !== "uploading" && !greetingActive && !this.uploadActive && !away) {
       const d = p.diameter;
@@ -1050,6 +1093,10 @@ export class Island {
     this.engine.setOutfit(showOutfit ? outfit : "none", !inWardrobe);
 
     this.engine.update(dt);
+    const useTwin=this.botCanvas.style.opacity==='1' && !inWardrobe && (!showOutfit||outfit==='none') &&
+      !this.engine.bodyColor && this.engine.morph<0.01 && !State.fileDragOver;
+    const avatarSize=Math.max(12,w*0.94);
+    if(this.twinAvatar.render(State.effectiveState,useTwin,{left:this.botCx.value-avatarSize/2,top:this.botCy.value-avatarSize/2,size:avatarSize}))return;
     ctx.setTransform(dpr, 0, 0, dpr, BOT_SIDE * dpr, 0);
     ctx.clearRect(-BOT_SIDE, 0, wCss, hCss);
     this.engine.draw(ctx, w, hCss);
@@ -1154,6 +1201,6 @@ export class Island {
   }
 
   get chatHeight() {
-    return chatPromptHeight(State.chatHistory.length);
+    return chatPromptHeight(State.chatHistory.length, State.desktopChoiceOpen);
   }
 }

@@ -1,10 +1,6 @@
-// Mochi — direct port of NotchBuddy/Sources/App/BotEngine.swift to Canvas 2D.
-// Same constants, same tweens, same easings, same particles. The only intentional
-// difference is the `happy`/`wink` eye arc, which follows the prototype
-// (design/prototype/notch-buddy.html, the visual source of truth) — the Swift
-// arc angles produce a different shape.
-
-import { drawNovoFeatures, drawNovoEye, novoBodyPoint, NOVO_EYE } from "./novo-art";
+// Novo Twin presentation on the Coucou pose engine. Preserve timing for
+// dragging, outfits and reduced motion. Novo owns the silhouette and signals.
+import { drawTwinSignal, drawNovoFeatures, drawNovoEye, novoBodyPoint, NOVO_EYE } from "./novo-art";
 import { Ease, lerp, type EaseFn } from "../core/anim";
 import { Sound } from "../core/sound";
 import { motionPreference, presentationPose, type MotionPreference } from "../core/motion-policy";
@@ -69,8 +65,8 @@ const EYE_W = 0.25;
 const EYE_H = 0.27;
 const EYE_SP = 0.37;
 const EYE_P = -0.12;
-const BASE_TOP: RGB = [64 / 255, 66 / 255, 73 / 255]; // Novo graphite
-const BASE_BOTTOM: RGB = [38 / 255, 39 / 255, 44 / 255];
+const BASE_TOP: RGB = [50 / 255, 100 / 255, 81 / 255];
+const BASE_BOTTOM: RGB = [20 / 255, 55 / 255, 46 / 255];
 const INK = NOVO_EYE;
 const MINI_INK = NOVO_EYE;
 
@@ -777,7 +773,13 @@ export class BotEngine {
     x.restore();
 
     if (this.badge && this.badgeS > 0.01 && this.morph < 0.25) {
-      this.drawBadge(x, this.badge, R, cx, cy, pose, preference);
+      if (this.badge.kind === "dots" && !this.isMini && !dressed) {
+        x.save();
+        x.translate(cx, cy);
+        x.globalAlpha *= Math.min(1, this.badgeS);
+        drawTwinSignal(x, this.state, R, preference === "reduced" ? 0 : this.lastTime);
+        x.restore();
+      } else this.drawBadge(x, this.badge, R, cx, cy, pose, preference);
     }
     if (preference === "normal") this.drawParticles(x, R, cx, cy);
   }

@@ -76,6 +76,12 @@ export class NovoChatController {
       subscribe<null>('novo-account-changed',()=>{this.resetAccount();void this.loadAccount();}).then(save),
     ]).then(()=>{}).catch(()=>{this.state.error=safeNovoError(null);this.notify();});
   }
+  get canControlDesktop():boolean {
+    const account=this.state.account;
+    return !this.disposed && this.state.phase==='idle' && !this.state.activeRequestId
+      && account?.state==='connected' && !account.revocationPending
+      && account.authorization?.capabilities.desktopControl===true;
+  }
   get canSend():boolean {
     return !this.disposed && this.state.account?.state==='connected' && !this.state.account.revocationPending
       && this.state.account.authorization?.capabilities.aiChat===true && this.state.phase==='idle'
@@ -95,11 +101,13 @@ export class NovoChatController {
     await this.ready;if(this.disposed || this.state.activeRequestId)return;
     if(this.accountRetry!==null){clearTimeout(this.accountRetry);this.accountRetry=null;}
     const generation=++this.generation;this.state.phase='loading';this.state.error=null;this.notify();
+    let desktopVerified=false;
     try {
       const account=await this.api.novoAccountStatus();if(!this.isCurrent(generation))return;
       const previous=this.state.account?.authorization?.user.id;
       if(previous && previous!==account.authorization?.user.id){this.state.conversation=null;this.state.liveText='';}
       this.state.account=account;this.state.models=[];this.state.conversations=[];
+      desktopVerified=account.state==='connected'&&!account.revocationPending&&account.authorization?.capabilities.desktopControl===true;
       if(account.state==='connected' && !account.revocationPending && account.authorization?.capabilities.aiChat){
         const [models,conversations]=await Promise.all([this.api.novoChatModels(),this.api.novoConversations()]);
         if(!this.isCurrent(generation))return;this.state.models=models;this.state.conversations=conversations;
@@ -108,13 +116,17 @@ export class NovoChatController {
     } catch(error){if(this.isCurrent(generation)){
       this.state.error=safeNovoError(error);
       if(['offline','unavailable','rate_limited'].includes(this.state.error.code)){
-        this.state.account={state:'offline',authorization:this.state.account?.authorization??null,lastVerifiedAt:this.state.account?.lastVerifiedAt??null,revocationPending:this.state.account?.revocationPending??false};
+        // A model/history catalog outage after successful device verification does not revoke desktop permissions.
+        if(!desktopVerified)this.state.account={state:'offline',authorization:this.state.account?.authorization??null,lastVerifiedAt:this.state.account?.lastVerifiedAt??null,revocationPending:this.state.account?.revocationPending??false};
+        this.state.models=[];
+      }else if(['expired','revoked','permission_required'].includes(this.state.error.code)&&this.state.account){
+        this.state.account={...this.state.account,state:this.state.error.code as NovoAccountState};
         this.state.models=[];
       }
     }}
     finally {if(this.isCurrent(generation)){
       this.state.phase='idle';this.notify();
-      if(this.state.account?.state==='offline')this.accountRetry=setTimeout(()=>{this.accountRetry=null;void this.loadAccount();},60_000);
+      if(this.state.account?.state==='offline'||(desktopVerified&&['offline','unavailable','rate_limited'].includes(this.state.error?.code??'')))this.accountRetry=setTimeout(()=>{this.accountRetry=null;void this.loadAccount();},60_000);
     }}
   }
   async selectConversation(id:string):Promise<void> {
@@ -159,7 +171,7 @@ export class NovoChatController {
     finally{if(this.isCurrent(generation)){this.state.actionBusyId=null;this.notify();}}
   }
   private streamResult(){return {metadata:this.metadata,terminal:this.terminal,error:this.streamError};}
-  async send(message:string,model:string,twinMode:boolean):Promise<void> {
+  async send(message:string,model:string,twinMode:boolean,preparedContext?:NovoLocalContext):Promise<void> {
     await this.ready;
     if(!this.canSend)return;
     const choice=this.state.models.find(candidate=>candidate.id===model);
@@ -171,9 +183,9 @@ export class NovoChatController {
     this.state.contextFilesUsed=0;
     this.metadata=null;this.terminal=null;this.streamError=null;this.notify();
     try {
-      if(this.api.contextSearch){
+      if(preparedContext||this.api.contextSearch){
         try {
-          const context=await this.api.contextSearch(input.message);
+          const context=preparedContext??await this.api.contextSearch!(input.message);
           if(!this.isCurrent(generation))return;
           input.localContext=context.text || undefined;
           input.projectHints=context.projectHints;

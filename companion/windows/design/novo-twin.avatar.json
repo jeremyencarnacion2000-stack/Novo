@@ -1,0 +1,16 @@
+{
+  "name": "Novo Twin",
+  "body": {
+    "primary": {"type":"sphere","width":150,"height":158,"depth":144,"roundness":1.2},
+    "nodes":[
+      {"surface":{"type":"diamond","width":76,"height":106,"depth":53,"roundness":0.78},"position":[-37,-68,-8],"rotation":[-12,0,-32],"color":"#73866b","followsHead":true},
+      {"surface":{"type":"diamond","width":82,"height":112,"depth":60,"roundness":0.84},"position":[38,-65,-17],"rotation":[18,17,32],"color":"#34644d","followsHead":true},
+      {"surface":{"type":"sphere","width":45,"height":58,"depth":58,"roundness":1},"position":[-67,32,-15],"rotation":[0,0,24],"color":"#a6b49a","followsHead":true},
+      {"surface":{"type":"sphere","width":49,"height":61,"depth":58,"roundness":1},"position":[65,30,-15],"rotation":[0,0,-24],"color":"#438469","followsHead":true},
+      {"surface":{"type":"sphere","width":52,"height":31,"depth":46,"roundness":1},"position":[-33,73,-5],"rotation":[0,0,0],"color":"#173e34","followsHead":true},
+      {"surface":{"type":"sphere","width":52,"height":31,"depth":46,"roundness":1},"position":[33,73,-5],"rotation":[0,0,0],"color":"#173e34","followsHead":true}
+    ]
+  },
+  "colors":{"body":"#e8e7d4","eyes":"#173e34"},
+  "face":{"eyes":{"width":0.86,"height":0.95,"gap":1.08,"shiftY":-0.08},"perspective":1.1}
+}

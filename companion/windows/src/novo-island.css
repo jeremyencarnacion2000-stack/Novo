@@ -79,3 +79,56 @@
   *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
   .novo-chat-body.voice-listening .chat-bar::after { opacity: .8; transform: none; }
 }
+
+/* The Twin's two paths meet at the prompt. One stays on this PC, one continues in Novo. */
+.novo-chat-body {
+  --nova: #7ae5bb;
+  background: radial-gradient(ellipse 60% 110% at 0 55%, #163f3475, transparent),
+              linear-gradient(115deg, #12211c80, #0d1211a6);
+}
+.novo-chat-body .chat-bar { background: #08151199; border: 1px solid #b6e7cd2b; }
+.novo-chat-body .chat-bar:focus-within { border-color: #88e6bc94; }
+.novo-chat-body .send-btn:not(:disabled) { background: var(--nova); color: #062019; }
+.novo-starters { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 3px; }
+.novo-starter {
+  color: #e4f7ec; border: 1px solid #c0f4d529; background: #78d1aa0c;
+  padding: 6px 9px; border-radius: 9px; font: 550 11px var(--font); cursor: pointer;
+}
+.novo-starter::before { content: '↗'; color: var(--nova); margin-right: 6px; }
+.novo-starter:hover { background: #78d1aa24; }
+.novo-local-receipt {
+  position: relative; padding-left: 24px; border: 1px solid #86d9b132; border-radius: 13px;
+  background: linear-gradient(110deg, #29534252, #19252050); flex-shrink: 0;
+}
+.novo-local-receipt::before {
+  content: ''; position: absolute; top: 12px; left: 9px; width: 7px; height: 7px;
+  border: 1px solid var(--nova); border-radius: 3px 6px 3px 6px; transform: rotate(45deg);
+}
+.novo-local-receipt[data-step="choose"]::before { border-color: #ffd38a; background: #ffd38a; }
+.novo-local-receipt:not([data-step="done"],[data-step="choose"])::before {
+  background: var(--nova); animation: novo-wait 1.2s ease-in-out infinite alternate;
+}
+.novo-local-receipt .novo-action-title { color: #fff3df; font-weight: 650; }
+.novo-local-receipt .novo-action-description { color: #c2dad1; line-height: 1.4; }
+.novo-local-receipt .row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 11px; }
+.novo-local-receipt .row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.novo-local-receipt button { border: none; padding: 4px 9px; font: 600 11px var(--font); border-radius: 8px; cursor: pointer; }
+.novo-chat-body.history-open .novo-starters { display: none; }
+@keyframes novo-wait { to { transform: rotate(125deg); opacity: .45; } }
+@media (prefers-reduced-motion: reduce) {
+  .novo-local-receipt::before { animation: none !important; }
+}
+
+/* Local UI Automation snapshot: safe labels and explicit, small action buttons. */
+.novo-action-list.desktop-choice {max-height:196px;min-height:0;scrollbar-width:thin;overscroll-behavior:contain;}
+.novo-ui-controls {display:flex;flex-direction:column;gap:4px;padding:4px 0;}
+.novo-ui-control {display:flex;align-items:center;gap:5px;padding:5px 2px;border-bottom:1px solid rgba(222,239,223,.10);}
+.novo-ui-label {min-width:0;flex:1;display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere;font:500 12px var(--font);}
+.novo-ui-label small {font-size:10px;opacity:.65;}
+.novo-ui-control button {flex:none;font-size:10px;padding:4px 7px;}
+
+/* Window snapshots are kept entirely local; trade size for readable previews. */
+.novo-window-preview { width: 100%; height: auto; max-height: 142px; object-fit: contain; border-radius: 9px; background: #111815; }
+.novo-desktop-plan { margin: 5px 0 8px; padding-inline-start: 22px; font-size: 12px; line-height: 1.5; }
+.novo-ui-control:has(input) { flex-wrap: wrap; }
+.novo-ui-control input { min-width: 0; width: 100%; border: 1px solid #6e8175; color: inherit; background: transparent; padding: 5px; border-radius: 5px; }
