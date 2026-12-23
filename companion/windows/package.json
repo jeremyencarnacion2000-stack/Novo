@@ -10,7 +10,7 @@
     "test": "node --import ./tests/setup.mjs --test \"tests/**/*.test.mjs\"",
     "icons": "node scripts/gen-icons.mjs",
     "tauri": "tauri",
-    "pack": "tauri build && node scripts/pack.mjs"
+    "pack": "pwsh -NoLogo -NoProfile -File scripts/prepare-fixed-webview.ps1 && tauri build && node scripts/pack.mjs"
   },
   "devDependencies": {
     "@bible-strong/avatar-core": "1.3.0",

@@ -22,12 +22,7 @@ const PACKAGES = {
     {
       dir: "nsis",
       suffix: "-setup.exe",
-      names: [`Novo-Companion-Windows-${version}-setup.exe`, "Novo-Companion-Windows-setup.exe"],
-    },
-    {
-      dir: "msi",
-      suffix: ".msi",
-      names: [`Novo-Companion-Windows-${version}.msi`, "Novo-Companion-Windows.msi"],
+      names: [`Novo-Companion-Windows-${version}-fixed-webview2-test-setup.exe`],
     },
   ],
   linux: [
