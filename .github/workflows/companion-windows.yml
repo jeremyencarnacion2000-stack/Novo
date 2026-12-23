@@ -45,6 +45,8 @@ jobs:
           exit $LASTEXITCODE
       - name: Build registered hook resource
         run: cargo build -p coucou-hook --release --locked
+      - name: Prepare and verify fixed WebView2 before native checks
+        run: pwsh -NoLogo -NoProfile -File scripts/prepare-fixed-webview.ps1
       - name: Native and protocol checks
         run: |
           cargo test --workspace --locked -j 2
@@ -52,7 +54,11 @@ jobs:
           cargo test --manifest-path tests/project-work-harness/Cargo.toml --locked -j 2
           exit $LASTEXITCODE
       - name: Build installers from this commit
-        run: npm run pack
+        run: |
+          npx --no-install tauri build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/pack.mjs
+          exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         with:
           name: novo-companion-windows-${{ github.sha }}
