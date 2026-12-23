@@ -1,4 +1,5 @@
 //! Installed app controls. Executables, launch identifiers and HWNDs remain local.
+pub mod accessibility;
 mod catalog;
 mod freefall;
 use crate::{novo_account, settings, Shared};
@@ -523,6 +524,138 @@ pub async fn desktop_window_action(
     result
 }
 
+async fn authorize_accessibility(
+    shared: &Shared,
+    app: &App,
+) -> Result<(), novo_account::SafeError> {
+    let auth = novo_account::verify_account(shared).await?;
+    let p = permissions(shared, app);
+    if !auth.capabilities.desktop_control
+        || !auth.capabilities.desktop_read
+        || !p.control
+        || !p.read
+    {
+        return Err(novo_account::SafeError::new("permission_required"));
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn desktop_elements(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+    registry: State<'_, WindowRegistry>,
+    elements: State<'_, accessibility::ElementRegistry>,
+    window_id: String,
+    request_id: String,
+) -> Result<accessibility::ElementSnapshot, novo_account::SafeError> {
+    if window.label() != "island"
+        || uuid::Uuid::parse_str(&window_id).is_err()
+        || uuid::Uuid::parse_str(&request_id).is_err()
+    {
+        return Err(novo_account::SafeError::new("invalid_request"));
+    }
+    elements.clear();
+    let target = registry
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&window_id)
+        .ok_or_else(|| novo_account::SafeError::new("invalid_request"))?;
+    let ticket = shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .begin_stream(request_id)?;
+    let result = async {
+        let app = resolve_app(&target.1)?;
+        authorize_accessibility(&shared, &app).await?;
+        if target.2.elapsed() > Duration::from_secs(30) {
+            return Err(novo_account::SafeError::new("request_expired"));
+        }
+        #[cfg(windows)]
+        {
+            windows::validate_accessibility_target(target.0, &app)?;
+            let observation = accessibility::inspect(target.0, &ticket).await?;
+            if !shared
+                .novo_account
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .accepts(&ticket)
+            {
+                return Err(novo_account::SafeError::new("cancelled"));
+            }
+            windows::validate_accessibility_target(target.0, &app)?;
+            elements.replace(observation, target.0, app.id, ticket.epoch)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(safe_error())
+        }
+    }
+    .await;
+    shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .finish_stream(&ticket);
+    result
+}
+#[tauri::command]
+pub async fn desktop_element_action(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+    elements: State<'_, accessibility::ElementRegistry>,
+    element_id: String,
+    action: String,
+    request_id: String,
+) -> Result<(), novo_account::SafeError> {
+    if window.label() != "island"
+        || uuid::Uuid::parse_str(&element_id).is_err()
+        || uuid::Uuid::parse_str(&request_id).is_err()
+        || !["focus", "toggle", "select"].contains(&action.as_str())
+    {
+        return Err(novo_account::SafeError::new("invalid_request"));
+    }
+    let ticket = shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .begin_stream(request_id)?;
+    let result = async {
+        let grant = elements.take(&element_id, ticket.epoch)?;
+        let app = resolve_app(&grant.app_id)?;
+        authorize_accessibility(&shared, &app).await?;
+        if grant.issued.elapsed() > Duration::from_secs(30) {
+            return Err(novo_account::SafeError::new("request_expired"));
+        }
+        if !shared
+            .novo_account
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .accepts(&ticket)
+        {
+            return Err(novo_account::SafeError::new("cancelled"));
+        }
+        #[cfg(windows)]
+        {
+            windows::validate_accessibility_target(grant.target, &app)?;
+            accessibility::apply(&grant, &action, &ticket).await?;
+            windows::validate_accessibility_target(grant.target, &app)
+        }
+        #[cfg(not(windows))]
+        {
+            Err(safe_error())
+        }
+    }
+    .await;
+    shared
+        .novo_account
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .finish_stream(&ticket);
+    result
+}
+
 #[cfg(windows)]
 fn legacy_app_path(id: &str) -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
@@ -718,6 +851,32 @@ mod windows {
             .into_iter()
             .map(|row| (row.target, row.title, row.minimized, row.maximized))
             .collect()
+    }
+    pub fn validate_accessibility_target(
+        target: WindowTarget,
+        app: &App,
+    ) -> Result<(), novo_account::SafeError> {
+        if !list_for_app(app, false)
+            .iter()
+            .any(|row| target.matches(row.0))
+        {
+            return Err(novo_account::SafeError::new("unavailable"));
+        }
+        let path = app
+            .exe
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .or_else(|| app.package.clone())
+            .unwrap_or_default();
+        let mut units = vec![0u16; 512];
+        let len = unsafe { GetWindowTextW(HWND(target.handle as *mut _), &mut units) };
+        if freefall::is_password_manager(
+            &path,
+            &String::from_utf16_lossy(&units[..len.max(0) as usize]),
+        ) {
+            return Err(novo_account::SafeError::new("permission_required"));
+        }
+        Ok(())
     }
     pub fn act(
         target: WindowTarget,

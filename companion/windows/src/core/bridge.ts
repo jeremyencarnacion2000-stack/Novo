@@ -21,6 +21,8 @@ export interface NovoWorkContext {
 }
 export interface NovoContextFolder {id:string;name:string}
 export interface DesktopAppChoice {id:string;name:string;available:boolean;allowed:boolean;canOpen:boolean;canControl:boolean;canRead:boolean}
+export interface DesktopElementChoice {id:string;label:string;role:string;enabled:boolean;canFocus:boolean;toggleState:"on"|"off"|null;selected:boolean|null}
+export interface DesktopElementSnapshot {controls:DesktopElementChoice[];truncated:boolean}
 export interface DesktopWindowChoice {id:string;appId:string;title:string;minimized:boolean;maximized:boolean}
 export interface LocalProjectArtifact {id:string;summary:string;baseCommit:string|null;changedPaths:string[];verificationStatus:'passed'|'failed'|'not_run'|null;modifiedAt:string|null;workspaceReady:boolean;patchReady:boolean}
 
@@ -107,6 +109,8 @@ export const Bridge = {
   desktopAppOpen: (appId:string,requestId?:string) => callOrThrow<{kind:string;focus?:'not_confirmed'}>('desktop_app_open',{appId,requestId:requestId??null}),
   desktopActionCancel: (requestId:string) => callOrThrow<void>('desktop_action_cancel',{requestId}),
   desktopAppWindows: (appId:string) => callOrThrow<DesktopWindowChoice[]>('desktop_app_windows',{appId}),
+  desktopElements: (windowId:string,requestId:string) => callOrThrow<DesktopElementSnapshot>('desktop_elements',{windowId,requestId}),
+  desktopElementAction: (elementId:string,action:'focus'|'toggle'|'select',requestId:string) => callOrThrow<void>('desktop_element_action',{elementId,action,requestId}),
   desktopWindowAction: (windowId:string,action:'focus'|'minimize'|'maximize'|'restore',requestId?:string) => callOrThrow<void>('desktop_window_action',{windowId,action,requestId:requestId??null}),
   novoChatModels: () => novoCall<NovoChatModel[]>('novo_chat_models'),
   projectWorkRuntimes: () => novoCall<import('./project-work').ProjectWorkRuntime[]>('project_work_runtimes'),

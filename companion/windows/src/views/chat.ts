@@ -9,7 +9,7 @@
 import { h, svg, clear } from "./dom";
 import { ICONS } from "./icons";
 import { renderMarkdown } from "./markdown";
-import { Bridge, onEvent, type ChatContext, type ModelInfo, type DesktopWindowChoice } from "../core/bridge";
+import { Bridge, onEvent, type ChatContext, type ModelInfo, type DesktopWindowChoice, type DesktopElementChoice } from "../core/bridge";
 import {
   activeModel, pickModel, providerDef, visibleProviders, withModel, type ProviderDef,
 } from "../core/providers";
@@ -19,7 +19,7 @@ import type { ViewHost } from "./views";
 import { N_, t, tl } from "../i18n/i18n";
 import { NovoChatController } from '../core/novo-chat';
 import { CompanionDictation, dictationMessage } from "../core/companion-dictation";
-import {parseDesktopCommand,executeDesktopCommand,canUseNovoProject,type DesktopWindowAction,type DesktopStep} from '../core/desktop-command';
+import {parseDesktopCommand,executeDesktopCommand,inspectDesktopWindow,canUseNovoProject,type DesktopWindowAction,type DesktopStep} from '../core/desktop-command';
 import {NOVO_WAKE_EVENT} from '../island/voice-wake';
 import { buildCodexPrompt } from './codex-chat';
 import { buildReplySpeech } from './reply-speech';
@@ -330,7 +330,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
 function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   let dictation: CompanionDictation | null = null;
   const playback=buildReplySpeech(()=>dictation?.cancel());
-  const conversations=buildChoiceMenu('novo-conversations',t('Conversación de Novo'),value=>{++speechTurn;playback.stop();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];void controller.selectConversation(value);},open=>{body.classList.toggle('history-open',open);});
+  const conversations=buildChoiceMenu('novo-conversations',t('Conversación de Novo'),value=>{++speechTurn;playback.stop();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];localElements=[];void controller.selectConversation(value);},open=>{body.classList.toggle('history-open',open);});
   const settingsButton=h('button',{type:'button',class:'novo-chat-settings','aria-label':tl('Configuración del chat'),title:tl('Configuración del chat'),onclick:()=>void Bridge.openSettingsWindow('assistant')},svg(ICONS.gear,12));
   const connect=h('button',{type:'button',class:'novo-chat-link',text:tl('Conectar'),onclick:()=>void Bridge.openNovo()});
   const header=h('div',{class:'novo-chat-heading'},conversations.el,connect,playback.el,settingsButton);
@@ -348,6 +348,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   const examples=[
     ['Abrir y ampliar', 'Abre Codex y maximízalo'],
     ['Retomar proyecto', 'Abre VS Code y retoma '],
+    ['Inspeccionar app', 'Inspecciona '],
   ];
   for(const [label,draft] of examples){
     const button=h('button',{type:'button',class:'novo-starter',text:label,title:draft});
@@ -364,14 +365,15 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   type Exchange={request:string;response:string;continuing?:boolean;step?:DesktopStep};
   let localExchange:Exchange|null=null;
   let localWindows:DesktopWindowChoice[]=[];
+  let localElements:DesktopElementChoice[]=[];
   let voiceDraft=false;let speakLocalResult=false;
-  let localWindowAction:DesktopWindowAction='focus';
+  let localWindowAction:DesktopWindowAction|'inspect'='focus';
   let localBusy=false;let localRequestId:string|null=null;
   function cancelDesktop(){
-    if(!localRequestId)return;
+    if(!localRequestId){localWindows=[];localElements=[];return;}
     ++speechTurn;
     if(localExchange)localExchange={request:localExchange.request,response:'Detuve la secuencia. Revisa la ventana si la acción ya había empezado.'};
-    localWindows=[];
+    localWindows=[];localElements=[];
     void Bridge.desktopActionCancel(localRequestId).catch(()=>{});
   }
   function canSubmit(){
@@ -424,7 +426,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     return context;
   }},onEvent,draw);
   void onEvent<Settings>('settings-changed',settings=>{
-    cancelDesktop();localWindows=[];State.settings={...State.settings,...settings};draw();
+    cancelDesktop();localWindows=[];localElements=[];State.settings={...State.settings,...settings};draw();
     playback.settingsChanged();
     dictation?.cancel();
   }).then(stop=>{if(disposed)stop();else stopSettings=stop;});
@@ -433,7 +435,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     if(disposed)return;
     const state=controller.state;const busy=state.activeRequestId!==null;
     const accountKey=state.account?.state==='connected'?state.account.authorization?.user.id??'':'';
-    if(accountKey!==speechAccount){cancelDesktop();speechAccount=accountKey;++speechTurn;playback.stop();dictation?.cancel();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];}
+    if(accountKey!==speechAccount){cancelDesktop();speechAccount=accountKey;++speechTurn;playback.stop();dictation?.cancel();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];localElements=[];}
     const replies=(state.conversation?.messages??[]).filter(m=>m.role==='assistant');
     playback.update(state.account?.state==='connected'?`${state.account.authorization?.user.id}/${state.conversation?.id??''}`:'',(!localExchange?.continuing?localExchange?.response:undefined)??replies[replies.length-1]?.content??'');
     connect.hidden=state.account?.state==='connected'||state.phase==='loading';
@@ -473,34 +475,57 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     if(state.actionError)actionPanel.append(h('p',{class:'novo-action-error',role:'status',text:state.actionError}));
     if(localExchange){
       const list=h('section',{class:'novo-action-card novo-local-receipt','aria-label':t('Resultado local de Novo')},h('div',{class:'novo-action-title',text:localExchange.request}),h('div',{class:'novo-action-description',text:localExchange.response}));
-      list.dataset.step=localWindows.length?'choose':localBusy?(localExchange.step??'apply'):'done';
+      list.dataset.step=(localWindows.length||localElements.length)?'choose':localBusy?(localExchange.step??'apply'):'done';
       if(localWindows.length)list.append(h('div',{class:'novo-action-description',text:t('Elige una ventana')}));
       for(const item of localWindows){
         const row=h('div',{class:'row'},h('span',{text:item.title||t('Ventana sin título')}),h('span',{class:'spacer'}));
         const button=h('button',{type:'button',class:'novo-action-approve',text:t('Aplicar')});
         button.disabled=localBusy;button.addEventListener('click',()=>void applyWindowAction(item));row.append(button);list.append(row);
       }
+      if(localElements.length){
+        const controls=h('div',{class:'novo-ui-controls','aria-label':'Controles accesibles de la ventana'});
+        for(const item of localElements){
+          const label=h('div',{class:'novo-ui-label'},h('span',{text:item.label}),h('small',{text:item.role+(item.enabled?'':' · deshabilitado')}));
+          const row=h('div',{class:'novo-ui-control'},label);
+          if(item.enabled&&item.canFocus){
+            const button=h('button',{type:'button',class:'novo-action-deny',text:'Enfocar','aria-label':'Enfocar '+item.label});
+            button.disabled=localBusy;button.addEventListener('click',()=>void applyElement(item,'focus'));row.append(button);
+          }
+          if(item.enabled&&item.selected===false){
+            const button=h('button',{type:'button',class:'novo-action-approve',text:'Seleccionar','aria-label':'Seleccionar '+item.label});
+            button.disabled=localBusy;button.addEventListener('click',()=>void applyElement(item,'select'));row.append(button);
+          }
+          if(item.enabled&&item.toggleState){
+            const text=item.toggleState==='on'?'Desactivar':'Activar';
+            const button=h('button',{type:'button',class:'novo-action-approve',text,'aria-label':text+' '+item.label});
+            button.disabled=localBusy;button.addEventListener('click',()=>void applyElement(item,'toggle'));row.append(button);
+          }
+          controls.append(row);
+        }
+        list.append(controls);
+      }
       actionPanel.append(list);
     }
     actionPanel.hidden=state.assistantActions.length===0&&!state.actionError&&!localExchange;
     log.scrollTop=log.scrollHeight;
-    State.stateOverride=dictation?.isListening?'listening':busy?'thinking':localBusy?'working':localWindows.length?'question':null;State.notify();
+    State.stateOverride=dictation?.isListening?'listening':busy?'thinking':localBusy?'working':(localWindows.length||localElements.length)?'question':null;State.notify();
     syncFile();
   }
   function syncFile(){const name=State.droppedFile?.name??'';chip.textContent=name?`${name} · archivo local, no compartido`:'';chip.hidden=!name;}
   async function runDesktopCommand(text:string,command:NonNullable<ReturnType<typeof parseDesktopCommand>>,turn:number,speakReply:boolean){
-    if(localBusy)return;const exchange:Exchange={request:text,response:t('Comprobando la autorización y la app en este PC…')};localBusy=true;localRequestId=crypto.randomUUID();localExchange=exchange;localWindows=[];draw();
+    if(localBusy)return;const exchange:Exchange={request:text,response:t('Comprobando la autorización y la app en este PC…')};localBusy=true;localRequestId=crypto.randomUUID();localExchange=exchange;localWindows=[];localElements=[];draw();
     try{
       const phases:Record<DesktopStep,string>={
         catalog:exchange.response, launch:'Abriendo la aplicación…', windows:'Buscando la ventana en este PC…',
         apply:'Esperando la confirmación de Windows…', project:'Comprobando las fuentes del proyecto…',
       };
       const result=await executeDesktopCommand(Bridge,command,()=>currentSpeechTurn(turn),localRequestId??undefined,{
+        readAccess:controller.state.account?.authorization?.capabilities.desktopRead===true,
         projectAccess:controller.canSend&&canUseNovoProject(controller.state.account?.authorization,command),
         progress(step){if(currentSpeechTurn(turn)){exchange.step=step;exchange.response=phases[step];draw();}},
       });
       if(!currentSpeechTurn(turn))return;
-      exchange.response=result.response;localWindows=result.windows??[];
+      exchange.response=result.response;localWindows=result.windows??[];localElements=result.elements?.controls??[];
       if(command.action!=='open')localWindowAction=command.action;
       else if(command.afterOpen)localWindowAction=command.afterOpen;
       if(result.continuation){
@@ -519,21 +544,38 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
           }
         }
       }
-    }catch{exchange.response=t('No pude confirmar el resultado en Windows. Revisa los permisos y la ventana; no repetí la acción.');if(currentSpeechTurn(turn))localWindows=[];}
+    }catch{exchange.response=t('No pude confirmar el resultado en Windows. Revisa los permisos y la ventana; no repetí la acción.');if(currentSpeechTurn(turn)){localWindows=[];localElements=[];}}
     finally{localBusy=false;localRequestId=null;if(!disposed){draw();if(currentSpeechTurn(turn))playback.readReply(speakReply);onHeightChange();}}
   }
   function canApply(){return !disposed && State.view==='prompt' && (controller.canControlDesktop||controller.canSend);}
+  async function applyElement(element:DesktopElementChoice,action:'focus'|'toggle'|'select'){
+    if(localBusy||!localElements.includes(element)||!controller.canControlDesktop||controller.state.account?.authorization?.capabilities.desktopRead!==true)return;
+    const turn=++speechTurn;localBusy=true;localRequestId=crypto.randomUUID();localElements=[];draw();
+    try{
+      await Bridge.desktopElementAction(element.id,action,localRequestId);
+      if(currentSpeechTurn(turn))localExchange={request:localExchange?.request??'',response:action==='focus'?'Windows confirmó el foco del control.':action==='select'?'Windows confirmó la selección del control.':'Windows confirmó el nuevo estado de la casilla.'};
+    }catch{
+      if(currentSpeechTurn(turn))localExchange={request:localExchange?.request??'',response:'No pude verificar el control o su estado cambió. Inspecciona de nuevo; no repetí la acción.'};
+    }finally{localBusy=false;localRequestId=null;if(!disposed){draw();onHeightChange();}}
+  }
   async function applyWindowAction(window:DesktopWindowChoice){
-    if(localBusy||!localWindows.includes(window)||!canApply())return;const turn=++speechTurn;localBusy=true;localRequestId=crypto.randomUUID();draw();
-    try{await Bridge.desktopWindowAction(window.id,localWindowAction,localRequestId??undefined);if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:t('Listo. Windows confirmó el cambio de ventana.')};localWindows=[];}}
-    catch{if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:t('Windows no permitió cambiar esta ventana. No se aplicaron más acciones.')};localWindows=[];}}
+    if(localBusy||!localWindows.includes(window)||!controller.canControlDesktop||!canApply())return;const turn=++speechTurn;localBusy=true;localRequestId=crypto.randomUUID();draw();
+    try{
+      if(localWindowAction==='inspect'){
+        if(controller.state.account?.authorization?.capabilities.desktopRead!==true)throw new Error('permission_required');
+        const result=await inspectDesktopWindow(Bridge,window,localRequestId,()=>currentSpeechTurn(turn));
+        if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:result.response};localWindows=[];localElements=result.elements?.controls??[];}
+        return;
+      }
+      await Bridge.desktopWindowAction(window.id,localWindowAction,localRequestId??undefined);if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:t('Listo. Windows confirmó el cambio de ventana.')};localWindows=[];localElements=[];}}
+    catch{if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:t('Windows no permitió cambiar esta ventana. No se aplicaron más acciones.')};localWindows=[];localElements=[];}}
     finally{localBusy=false;localRequestId=null;if(!disposed){draw();if(currentSpeechTurn(turn))playback.readReply(speakLocalResult);onHeightChange();}}
   }
   async function submit(){if(dictation?.isListening){dictation.stop();return;}if(!input.value.trim()||!canSubmit()||localBusy)return;const text=input.value;
     const turn=++speechTurn;playback.stop();
     const desktopCommand=parseDesktopCommand(text);
     if(desktopCommand){const speakReply=voiceDraft;voiceDraft=false;speakLocalResult=speakReply;input.value='';void runDesktopCommand(text,desktopCommand,turn,speakReply);return;}
-    localExchange=null;localWindows=[];
+    localExchange=null;localWindows=[];localElements=[];
     const model=controller.state.models.find(m=>m.id===State.settings.novoChatModel)??controller.state.models.find(m=>m.id==='auto')??controller.state.models[0];
     if(!model)return;
     const twinMode=Boolean(State.settings.novoTwinMode&&model.allowsTwinMode&&controller.state.account?.authorization?.capabilities.twinRead);
@@ -571,7 +613,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   const stop=()=>{if(disposed)return;window.removeEventListener('keydown',onEscape,true);cancelDesktop();disposed=true;stopSettings?.();dictation?.dispose();playback.dispose();if(State.stateOverride==='listening'||localBusy||localWindows.length){State.stateOverride=null;State.notify();}controller.dispose();conversations.dispose();window.removeEventListener('beforeunload',stop);window.removeEventListener(NOVO_WAKE_EVENT,onWake);};
   window.addEventListener('beforeunload',stop);
   void controller.loadAccount();
-  return {el,sync(){syncFile();if(State.view!=='prompt'){cancelDesktop();localWindows=[];++speechTurn;playback.stop();dictation?.cancel();}},focus:()=>input.focus(),dispose:stop};
+  return {el,sync(){syncFile();if(State.view!=='prompt'){cancelDesktop();localWindows=[];localElements=[];++speechTurn;playback.stop();dictation?.cancel();}},focus:()=>input.focus(),dispose:stop};
 }
 
 // Explicit legacy fixture/advanced adapter; never a fallback for Novo account errors.

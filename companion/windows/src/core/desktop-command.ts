@@ -1,8 +1,8 @@
-import type {DesktopAppChoice,DesktopWindowChoice} from './bridge';
+import type {DesktopAppChoice,DesktopWindowChoice,DesktopElementSnapshot} from './bridge';
 import type {NovoLocalContext,NovoAuthorization} from './novo-chat';
 export type DesktopAppId=string
 export type DesktopWindowAction='focus'|'minimize'|'maximize'|'restore'
-export type DesktopCommand={appId:DesktopAppId;action:'open'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
+export type DesktopCommand={appId:DesktopAppId;action:'open'|'inspect'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
 
 const aliases:Record<string,DesktopAppId>={
   'chrome':'chrome','google chrome':'chrome','edge':'edge','microsoft edge':'edge',
@@ -10,6 +10,7 @@ const aliases:Record<string,DesktopAppId>={
   'bloc de notas':'notepad','notepad':'notepad','explorador de archivos':'explorer','explorer':'explorer',
 }
 const actions:[RegExp,DesktopCommand['action']][]=[
+  [/^(?:inspecciona|inspeccionar|inspect)\s+(?:(?:la|el|los)\s+)?(?:(?:ventana|controles)\s+de\s+)?/, 'inspect'],
   [/^(?:abre|abrir|ábreme|abreme|inicia|open|launch)\s+(?:(?:la|el)\s+)?(?:app\s+)?/, 'open'],
   [/^(?:enfoca|enfocar|muestra|cambia\s+a|focus|switch\s+to)\s+(?:(?:la|el)\s+)?(?:ventana\s+de\s+)?/, 'focus'],
   [/^(?:minimiza|minimizar|minimize)\s+(?:(?:la|el)\s+)?(?:ventana\s+de\s+)?/, 'minimize'],
@@ -51,6 +52,7 @@ const followUps:Record<string,DesktopWindowAction>={
 export type DesktopStep='catalog'|'launch'|'windows'|'apply'|'project';
 interface DesktopOptions {
   projectAccess?:boolean;
+  readAccess?:boolean;
   progress?:(step:DesktopStep)=>void;
 }
 export function canUseNovoProject(auth:NovoAuthorization|null|undefined,command:DesktopCommand){
@@ -63,10 +65,11 @@ export interface DesktopApi {
   desktopAppCatalog(refresh?:boolean,codexOnly?:boolean):Promise<DesktopAppChoice[]>;
   desktopAppOpen(appId:string,requestId?:string):Promise<{kind:string;focus?:'not_confirmed'}>;
   desktopAppWindows(appId:string):Promise<DesktopWindowChoice[]>;
+  desktopElements(id:string,requestId:string):Promise<DesktopElementSnapshot>;
   desktopWindowAction(id:string,action:DesktopWindowAction,requestId?:string):Promise<void>;
   contextSearch(query:string):Promise<NovoLocalContext>;
 }
-export interface DesktopResult {response:string;windows?:DesktopWindowChoice[];continuation?:{message:string;context:NovoLocalContext}}
+export interface DesktopResult {response:string;windows?:DesktopWindowChoice[];elements?:DesktopElementSnapshot;continuation?:{message:string;context:NovoLocalContext}}
 
 function openingError(error:unknown):string{
   const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;
@@ -109,6 +112,18 @@ async function changeWindow(api:DesktopApi,appId:string,action:DesktopWindowActi
   }
 }
 
+export async function inspectDesktopWindow(api:DesktopApi,window:DesktopWindowChoice,requestId:string,current:()=>boolean):Promise<DesktopResult>{
+  if(!current())return {response:'Acción cancelada.'};
+  try{
+    const elements=await api.desktopElements(window.id,requestId);
+    if(!current())return {response:'Acción cancelada.'};
+    if(elements.controls.length===0)return {response:'La ventana no expone controles compatibles. No se realizó ninguna acción.'};
+    return {response:'Controles observados en este PC. Elige una acción; la selección vence en 30 segundos.'+(elements.truncated?' Se alcanzó el límite de inspección.':''),elements};
+  }catch{
+    return {response:'No pude inspeccionar esta ventana. Revisa sus permisos de lectura y control o vuelve a abrirla.'};
+  }
+}
+
 export async function executeDesktopCommand(api:DesktopApi,command:DesktopCommand,current:()=>boolean,requestId?:string,options:DesktopOptions={}):Promise<DesktopResult>{
   if(!current())return {response:'Acción cancelada.'};
   options.progress?.('catalog');
@@ -121,6 +136,19 @@ export async function executeDesktopCommand(api:DesktopApi,command:DesktopComman
   const app=matches[0];
   if(!app.available)return {response:'Esa app no está instalada en este PC.'};
   if(command.action==='open'?(!app.canOpen||(command.afterOpen&&!app.canControl)):!app.canControl)return {response:'Esta acción está excluida para esa app. Puedes cambiarla en Configuración → Asistente.'};
+  if(command.action==='inspect'){
+    if(!app.canRead||!options.readAccess)return {response:'Para inspeccionar esta app, habilita la lectura y el control en Configuración → Asistente y en los permisos de la cuenta.'};
+    if(!requestId)return {response:'No se inició la inspección.'};
+    options.progress?.('windows');
+    try{
+      const windows=await api.desktopAppWindows(app.id);
+      if(!current())return {response:'Acción cancelada.'};
+      if(!windows.length||windows.some(w=>!w.id||w.appId!==app.id))return {response:'No encontré una ventana verificable de esa app.'};
+      if(windows.length>1)return {response:'Hay varias ventanas abiertas. Elige cuál quieres inspeccionar.',windows};
+      options.progress?.('apply');
+      return inspectDesktopWindow(api,windows[0],requestId,current);
+    }catch{return {response:'No pude inspeccionar esta aplicación.'};}
+  }
   if(command.action==='open'){
     options.progress?.('launch');
     if(!current())return {response:'Acción cancelada.'};

@@ -742,6 +742,7 @@ pub fn run() {
         .manage(shortcuts::Registry::default())
         .manage(recap::load())
         .manage(desktop_apps::WindowRegistry::default())
+        .manage(desktop_apps::accessibility::ElementRegistry::default())
         .invoke_handler(tauri::generate_handler![
             voice::voice_choices,
             voice::voice_speak,
@@ -859,6 +860,8 @@ pub fn run() {
             desktop_apps::desktop_action_cancel,
             desktop_apps::desktop_app_windows,
             desktop_apps::desktop_window_action,
+            desktop_apps::desktop_elements,
+            desktop_apps::desktop_element_action,
         ])
         .setup(move |app| {
             voice_input::initialize();
