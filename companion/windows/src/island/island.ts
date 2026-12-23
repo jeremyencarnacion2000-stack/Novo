@@ -12,6 +12,7 @@ import {
 } from "../core/layout";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
+import { codexSessionId, confirmedCodexSessionId } from "../core/codex-session";
 import { BotEngine, hexToRGB } from "../mochi/engine";
 import { Greeting } from "../mochi/greeting";
 import { createMiniBot, pruneMiniBots, syncMiniBotStates, tickMiniBots } from "../mochi/minibots";
@@ -21,6 +22,7 @@ import { USC, UploadSeq } from "../upload/sequence";
 import { closePlanCard, openPlanColor, planCardOpen } from "../views/usage";
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
 import { h } from "../views/dom";
+import { t } from "../i18n/i18n";
 import { IslandStateMachine } from "./fsm";
 import { refreshHookPills } from "./integrations";
 import { DesktopLink } from "./desktop";
@@ -83,6 +85,7 @@ export class Island {
   private collapsed = false;
   private collapseTimer: number | null = null;
   private wasInIsland = false;
+  private quietOpen = false;
   /** Last shape handed to Rust for the click-through test. */
   private pushedRect = { x: -1, y: -1, w: -1, h: -1 };
 
@@ -169,6 +172,35 @@ export class Island {
         // Sessions from the Claude desktop app live there, not in a terminal.
         if (task?.id === CLAUDE_DESKTOP_ID) void Bridge.openClaudeDesktop();
         else void Bridge.openSession(task?.sessionId ?? null, task?.sessionCwd ?? null);
+      },
+      resumeCodexSession: () => {
+        const task = State.focusTask;
+        const sessionId = codexSessionId(task);
+        if (!sessionId) return;
+        const showResumeError = (error: unknown) => {
+          const reason = String(error);
+          if (reason.includes("session_not_observed")) {
+            window.alert(t("Novo has not observed this exact Codex session on this device yet. It will not resume the session until its hook reports the session and project folder."));
+          } else if (reason.includes("session_workspace_unavailable")) {
+            window.alert(t("The project folder reported for this Codex session is no longer available. Novo did not open another folder."));
+          } else if (reason.includes("launch_failed")) {
+            window.alert(t("Windows could not start the Codex CLI process. No session was confirmed open."));
+          } else {
+            window.alert(t("Codex could not start the selected session. Check that the Codex CLI is installed."));
+          }
+        };
+        // Check provenance before asking the user to confirm. The native launch
+        // command repeats this check to close the race with an evicted session.
+        void Bridge.checkCodexSessionResume(sessionId).then(() => {
+          const confirmed = confirmedCodexSessionId(task, (id) => window.confirm(t(
+            "Resume this exact Codex session? The selected session ID is {id}. A terminal will open; no message will be sent.",
+            { id },
+          )));
+          if (!confirmed) return;
+          return Bridge.codexResumeSession(confirmed).then(() => {
+            window.alert(t("Codex process started for session {id}; Novo cannot verify that the chat opened. Check the terminal before continuing.", { id: confirmed }));
+          });
+        }).catch(showResumeError);
       },
       // The ↗ button — same targets as openAgentTarget() on macOS.
       openTarget: () => {
@@ -344,7 +376,7 @@ export class Island {
     const prev = State.mode;
     if (mode === prev) return;
     State.mode = mode;
-    if (mode === "expanded") Sound.play("open");
+    if (mode === "expanded" && !this.quietOpen) Sound.play("open");
     if (prev === "expanded") {
       Sound.play("close");
       // A folded card is still waiting: it keeps the island pinned.
@@ -416,10 +448,16 @@ export class Island {
   }
 
   /** Alert from the hook server: open on this view. Pinned alerts never auto-close. */
-  alert(view: IslandViewName) {
-    this.fsm.pinned = State.isPinned;
-    this.fsm.forceHome();
-    this.expand(view);
+  alert(view: IslandViewName, { quiet = false } = {}) {
+    const previous = this.quietOpen;
+    this.quietOpen ||= quiet;
+    try {
+      this.fsm.pinned = State.isPinned;
+      this.fsm.forceHome();
+      this.expand(view);
+    } finally {
+      this.quietOpen = previous;
+    }
   }
 
   reveal() {

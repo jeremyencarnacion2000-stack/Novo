@@ -50,10 +50,19 @@ Requisitos: Node.js, Rust, herramientas de compilación de Windows y WebView2. E
 npm ci
 npm run build
 npm test
+node scripts/voice-resources.mjs
 npm run pack
 ```
 
 Los instaladores se generan en `release/`. No se guardan en Git: se publican como archivos de GitHub Releases. Credenciales, preferencias, carpetas personales y archivos compilados quedan fuera del repositorio.
+
+El dictado del Companion 0.2.16 usa whisper.cpp y Silero locales. Descarga recursos fijados por versión y SHA-256; la captura de dictado empieza al pulsar el micrófono, el texto queda en el borrador para revisión y el envío sigue siendo manual. La nube requiere consentimiento separado. Esta candidata también recupera el detector local opcional del nombre «Novo», que abre el borrador. La aceptación física de activación, precisión, memoria, latencia y falsos positivos sigue pendiente.
+
+## Integración de escritorio
+
+La rama de integración reúne las mejoras pendientes de voz y control con el Novo web actual. Acepta órdenes acotadas de apertura y ajuste de una misma ventana (por ejemplo, «Abre Codex y maximízalo») y consultas de proyectos de Novo sin exigir una carpeta local cuando la cuenta autoriza la lectura. El control conserva la verificación nativa de permisos incluso si el catálogo de modelos falla.
+
+La identidad y el mapa de repositorios se documentan en [Novo Desktop Integration](../../docs/architecture/NOVO_DESKTOP_INTEGRATION.md). El personaje del laboratorio Avatar Lab se puede probar en `/design/twin-avatar.html` desde Vite, sin acceso a cuenta ni dispositivos.
 
 ## Estado de las comprobaciones
 

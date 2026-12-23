@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Novo · Twin</title>
+  <style>
+    :root{color-scheme:dark;font-family:Manrope,system-ui,sans-serif;color:#e8e7d4;background:#101b17}
+    *{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 37% 20%,#304838 0,transparent 66%),#101b17}
+    main{width:min(900px,100%);padding:clamp(20px,6vw,70px)}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+    header strong{font-size:23px;letter-spacing:-1px}header small{font-size:12px;color:#a3baaa;border-left:1px solid #77968755;padding-left:12px}
+    .panel{overflow:hidden;border-radius:26px;border:1px solid #aac4af30;background:linear-gradient(125deg,#20382d66,#101b1799);box-shadow:0 24px 90px #030b0850}
+    .scene{min-height:340px;display:grid;place-items:center;position:relative;isolation:isolate}
+    .scene::before{content:'';position:absolute;width:290px;height:290px;border:1px solid #aac4af20;border-radius:50%;box-shadow:0 0 0 28px #aac4af08,0 0 0 56px #aac4af06;z-index:-1}
+    #stage{width:min(290px,85vw);aspect-ratio:1;display:grid;place-items:center}
+    output{position:absolute;bottom:18px;font-size:13px;letter-spacing:.02em;color:#d2ebd8}
+    nav{border-top:1px solid #aec7b52a;padding:18px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+    button{border:1px solid #75947e44;cursor:pointer;color:#b6d0be;background:#10271c80;border-radius:12px;padding:11px 14px;font:500 13px/1.2 inherit}
+    button[aria-pressed=true]{background:#d8edcd;color:#173e34;border-color:#d8edcd}
+    button:focus-visible{outline:2px solid #83e6b4;outline-offset:3px}
+    .note{font-size:12px;color:#adbdaf;margin:18px 2px 0;line-height:1.5}
+  </style>
+</head>
+<body><main>
+  <header><strong>novo</strong><small>Cognitive Twin · estudio</small></header>
+  <section class="panel" aria-label="Estudio de animación de Novo">
+    <div class="scene"><div id="stage"></div><output id="status" aria-live="polite">Disponible</output></div>
+    <nav aria-label="Estados de demostración">
+      <button data-state="idle" aria-pressed="true">Disponible</button>
+      <button data-state="listening" aria-pressed="false">Escuchando</button>
+      <button data-state="thinking" aria-pressed="false">Pensando</button>
+      <button data-state="working" aria-pressed="false">Actuando</button>
+      <button data-state="approval" aria-pressed="false">Esperando</button>
+      <button data-state="finished" aria-pressed="false">Completado</button>
+      <button data-state="error" aria-pressed="false">Interrumpido</button>
+    </nav>
+  </section>
+  <p class="note">Carácter propio de Novo sobre Avatar Lab. Simulación local de estados, sin acceso al micrófono, a la cuenta o al escritorio.</p>
+</main><script type="module" src="/src/dev/twin-avatar-preview.ts"></script></body>
+</html>

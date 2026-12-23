@@ -1,4 +1,4 @@
-// Draws Mochi into the PNG/ICO set Tauri needs. No dependencies: the icons are
+// Draws Novo into the PNG/ICO set Tauri needs. No dependencies: the icons are
 // rasterised here and encoded with node:zlib, so the app icon stays "drawn in
 // code" like the character itself.
 //
@@ -26,7 +26,7 @@ function inPolygon(x, y, points) {
   return inside;
 }
 const inOval = (x, y, o) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2 <= 1;
-function renderMochi(size) {
+function renderNovo(size) {
   const px = new Uint8Array(size * size * 4), rx = size * .41, ry = size * .40;
   const g = getNovoGeometry(rx, ry, "icon");
   const eyes = [-1, 1].map(side => ({ x: side * rx * .38, y: g.face.y, rx: rx * .076, ry: ry * .17 }));
@@ -35,8 +35,9 @@ function renderMochi(size) {
     for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
       const X = x + (sx + .5) / SS - size / 2, Y = y + (sy + .5) / SS - size / 2;
       const body = inPolygon(X, Y, g.shell);
-      if (!body && !g.antennae.some(p => inPolygon(X, Y, p)) && !g.feet.some(o => inOval(X, Y, o))) continue;
-      let color = palette.shell;
+      const leaf = g.antennae.findIndex(p => inPolygon(X, Y, p));
+      if (!body && leaf < 0 && !g.feet.some(o => inOval(X, Y, o))) continue;
+      let color = leaf === 0 ? palette.bud : leaf === 1 ? palette.leaf : palette.shell;
       if (body && inOval(X, Y, g.face)) color = palette.face;
       if (body && eyes.some(o => inOval(X, Y, o))) color = palette.eye;
       if (g.emblem && inOval(X, Y, g.emblem)) color = palette.emblem;
@@ -125,7 +126,7 @@ function encodeICO(entries) {
 
 mkdirSync(OUT, { recursive: true });
 
-const png = (size) => encodePNG(size, renderMochi(size));
+const png = (size) => encodePNG(size, renderNovo(size));
 
 const files = {
   "32x32.png": png(32),

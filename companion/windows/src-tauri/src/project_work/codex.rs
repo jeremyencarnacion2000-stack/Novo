@@ -1,8 +1,16 @@
 use super::process;
 use std::{
     fs,
+    io,
     path::{Path, PathBuf},
 };
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ResumeLaunchReceipt {
+    /// Process creation is observable; whether the CLI opened the session is not.
+    pub state: &'static str,
+}
 
 pub fn quoted(value: &str) -> String {
     serde_json::to_string(
@@ -13,6 +21,38 @@ pub fn quoted(value: &str) -> String {
     )
     .unwrap_or_else(|_| "\"\"".into())
 }
+
+/// Resume one explicitly identified CLI session, without an initial prompt or picker fallback.
+pub(crate) fn resume_args(session_id: &str) -> Result<Vec<String>, String> {
+    let parsed = uuid::Uuid::parse_str(session_id).map_err(|_| "invalid_session")?;
+    let canonical = parsed.hyphenated().to_string();
+    if !canonical.eq_ignore_ascii_case(session_id) {
+        return Err("invalid_session".into());
+    }
+    Ok(vec!["resume".into(), canonical])
+}
+
+/// Launch an exact resumed session from its hook-verified directory. The
+/// callback is injectable so tests can inspect argv/cwd and simulate OS errors
+/// without invoking Codex or opening a terminal.
+pub(crate) fn launch_resume_with<F>(
+    executable: &Path,
+    session_id: &str,
+    workspace: &Path,
+    launch: F,
+) -> Result<ResumeLaunchReceipt, String>
+where
+    F: FnOnce(&Path, &[String], &Path) -> io::Result<()>,
+{
+    let args = resume_args(session_id)?;
+    let cwd = workspace.canonicalize().map_err(|_| "session_workspace_unavailable")?;
+    if !cwd.is_dir() {
+        return Err("session_workspace_unavailable".into());
+    }
+    launch(executable, &args, &cwd).map_err(|_| "launch_failed")?;
+    Ok(ResumeLaunchReceipt { state: "launched_unverified" })
+}
+
 // CLI override keys split on dots; path keys belong inside one TOML table value.
 pub fn permission_args(workspace: &Path, writable: bool, readable: &[PathBuf]) -> Vec<String> {
     let mut entries = vec![
@@ -328,6 +368,51 @@ pub fn system_node() -> Result<PathBuf, String> {
 mod permission_tests {
     use super::{answer_from_jsonl, permission_args};
     use std::path::Path;
+
+    #[test]
+    fn resuming_uses_only_the_confirmed_uuid_and_never_supplies_a_prompt() {
+        let id = "019a1234-5678-7abc-8def-0123456789ab";
+        assert_eq!(
+            super::resume_args(id).unwrap(),
+            vec!["resume".to_string(), id.to_string()],
+        );
+    }
+
+    #[test]
+    fn resuming_rejects_latest_picker_names_and_command_text() {
+        for invalid in ["--last", "ClickHome", "resume 019a1234-5678-7abc-8def-0123456789ab"] {
+            assert_eq!(super::resume_args(invalid).unwrap_err(), "invalid_session");
+        }
+    }
+
+    #[test]
+    fn resume_launcher_passes_only_the_exact_id_and_verified_working_directory() {
+        use std::{fs, path::PathBuf};
+        let workspace = std::env::temp_dir().join(format!("novo-codex-launch-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&workspace).unwrap();
+        let executable = PathBuf::from(r"C:\fake\codex.exe");
+        let id = "019a1234-5678-7abc-8def-0123456789ab";
+        let receipt = super::launch_resume_with(&executable, id, &workspace, |exe, args, cwd| {
+            assert_eq!(exe, executable);
+            assert_eq!(args, &["resume".to_string(), id.to_string()]);
+            assert_eq!(cwd, workspace.canonicalize().unwrap());
+            Ok(())
+        }).unwrap();
+        assert_eq!(receipt.state, "launched_unverified");
+        fs::remove_dir_all(&workspace).unwrap();
+    }
+
+    #[test]
+    fn resume_launcher_reports_simulated_spawn_failure_without_claiming_success() {
+        use std::{fs, io};
+        let workspace = std::env::temp_dir().join(format!("novo-codex-launch-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&workspace).unwrap();
+        let result = super::launch_resume_with(Path::new(r"C:\fake\codex.exe"),
+            "019a1234-5678-7abc-8def-0123456789ab", &workspace,
+            |_, _, _| Err(io::Error::new(io::ErrorKind::NotFound, "simulated missing executable")));
+        assert_eq!(result.unwrap_err(), "launch_failed");
+        fs::remove_dir_all(&workspace).unwrap();
+    }
 
     #[test]
     fn filesystem_paths_are_values_not_dotted_cli_override_keys() {

@@ -1,6 +1,8 @@
-export type DesktopAppId='chrome'|'edge'|'firefox'|'vscode'|'notepad'|'explorer'
+import type {DesktopAppChoice,DesktopWindowChoice} from './bridge';
+import type {NovoLocalContext,NovoAuthorization} from './novo-chat';
+export type DesktopAppId=string
 export type DesktopWindowAction='focus'|'minimize'|'maximize'|'restore'
-export type DesktopCommand={appId:DesktopAppId;action:'open'|DesktopWindowAction}
+export type DesktopCommand={appId:DesktopAppId;action:'open'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
 
 const aliases:Record<string,DesktopAppId>={
   'chrome':'chrome','google chrome':'chrome','edge':'edge','microsoft edge':'edge',
@@ -8,7 +10,7 @@ const aliases:Record<string,DesktopAppId>={
   'bloc de notas':'notepad','notepad':'notepad','explorador de archivos':'explorer','explorer':'explorer',
 }
 const actions:[RegExp,DesktopCommand['action']][]=[
-  [/^(?:abre|abrir|open|launch)\s+(?:la\s+)?(?:app\s+)?/, 'open'],
+  [/^(?:abre|abrir|ábreme|abreme|inicia|open|launch)\s+(?:(?:la|el)\s+)?(?:app\s+)?/, 'open'],
   [/^(?:enfoca|enfocar|muestra|cambia\s+a|focus|switch\s+to)\s+(?:(?:la|el)\s+)?(?:ventana\s+de\s+)?/, 'focus'],
   [/^(?:minimiza|minimizar|minimize)\s+(?:(?:la|el)\s+)?(?:ventana\s+de\s+)?/, 'minimize'],
   [/^(?:maximiza|maximizar|maximize)\s+(?:(?:la|el)\s+)?(?:ventana\s+de\s+)?/, 'maximize'],
@@ -17,12 +19,146 @@ const actions:[RegExp,DesktopCommand['action']][]=[
 
 /** Accept only a complete, single-app utterance so dictation cannot run a partial guess. */
 export function parseDesktopCommand(text:string):DesktopCommand|null {
-  const input=text.trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().replace(/[.!?]+$/,'').trim().replace(/\s+/g,' ')
+  if(text.length>512||/[\r\n\u0000-\u001f]/.test(text))return null
+  const input=text.trim().replace(/^novo[,:]?\s+/i,'').replace(/[.!?]+$/,'').trim().replace(/\s+/g,' ')
   for(const [prefix,action] of actions){
-    const match=input.match(prefix)
+    const match=input.toLocaleLowerCase().match(prefix)
     if(!match)continue
-    const appId=aliases[input.slice(match[0].length).trim()]
-    return appId?{appId,action}:null
+    const raw=input.slice(match[0].length);
+    const follow=raw.match(/^(.+?)\s+(?:y\s+(maxim[ií]za|minim[ií]za|rest[aá]ura|enf[oó]ca)(?:lo|la)|and\s+(maximize|minimize|restore|focus)\s+it)$/iu);
+    if(follow&&action!=='open')return null;
+    const afterOpen=follow?followUps[normalize(follow[2]??follow[3])]:undefined;
+    const target=follow?follow[1]:raw;
+    const taskQuery=target.match(/^(.+?)\s+(?:y\s+(?:revisa\s+las\s+tareas\s+pendientes\s+de|dime\s+qu[eé]\s+tarea\s+pendiente\s+de)|and\s+check\s+the\s+pending\s+tasks\s+for)\s+([\p{L}\p{N}][\p{L}\p{N}_. -]*?)(?:\s+puedes\s+confirmar\s+y\s+de\s+qu[eé]\s+fuente\s+viene)?$/iu);
+    const parts=taskQuery?taskQuery.slice(1):target.split(/\s+(?:y\s+(?:continuemos\s+con|retoma|sigamos\s+con)|and\s+(?:let's\s+)?continue\s+with)\s+/i);
+    if(parts.length>2||(parts.length===2&&action!=='open'))return null;
+    const name=parts[0].trim();const projectName=parts[1]?.trim();
+    if(parts.length===2&&(!projectName||afterOpen||!/^[\p{L}\p{N}][\p{L}\p{N}_. -]*$/u.test(projectName)||/\b(?:y|and)\b|--/i.test(projectName)))return null;
+    if(!name||name.length>120||/\s+y\s+|\s+and\s+|[\\/:;|&<>]|--/i.test(name)||projectName&&projectName.length>120)return null;
+
+    const appId=alias(name)??name;
+    return {appId,action,...(afterOpen?{afterOpen}:{}),...(projectName?{projectName}:{}),...(taskQuery?{projectQuery:'pendingTasks' as const}:{})};
   }
   return null
+}
+
+const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const alias=(name:string)=>Object.hasOwn(aliases,normalize(name))?aliases[normalize(name)]:undefined;
+const followUps:Record<string,DesktopWindowAction>={
+  maximiza:'maximize',maximize:'maximize',minimiza:'minimize',minimize:'minimize',
+  restaura:'restore',restore:'restore',enfoca:'focus',focus:'focus',
+};
+export type DesktopStep='catalog'|'launch'|'windows'|'apply'|'project';
+interface DesktopOptions {
+  projectAccess?:boolean;
+  progress?:(step:DesktopStep)=>void;
+}
+export function canUseNovoProject(auth:NovoAuthorization|null|undefined,command:DesktopCommand){
+  const scopes=auth?.device?.scopes??[];
+  return !!command.projectName && !!auth?.capabilities.aiChat &&
+    (scopes.includes('projects:read')||scopes.includes('account:context:read')) &&
+    (!command.projectQuery||auth.capabilities.taskRead===true);
+}
+export interface DesktopApi {
+  desktopAppCatalog(refresh?:boolean,codexOnly?:boolean):Promise<DesktopAppChoice[]>;
+  desktopAppOpen(appId:string,requestId?:string):Promise<{kind:string;focus?:'not_confirmed'}>;
+  desktopAppWindows(appId:string):Promise<DesktopWindowChoice[]>;
+  desktopWindowAction(id:string,action:DesktopWindowAction,requestId?:string):Promise<void>;
+  contextSearch(query:string):Promise<NovoLocalContext>;
+}
+export interface DesktopResult {response:string;windows?:DesktopWindowChoice[];continuation?:{message:string;context:NovoLocalContext}}
+
+function openingError(error:unknown):string{
+  const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;
+  switch(code){
+    case 'permission_required':return 'Faltan permisos para abrir esta app desde Novo.';
+    case 'expired':
+    case 'revoked':return 'Vuelve a autorizar este dispositivo en Novo para abrir la app.';
+    case 'offline':return 'No pude verificar los permisos de apertura porque Novo está sin conexión.';
+    case 'desktop_catalog_unavailable':return 'No pude leer el catálogo de aplicaciones de Windows.';
+    case 'desktop_app_missing':return 'La app ya no aparece en el catálogo de Windows.';
+    case 'desktop_launch_failed':return 'Windows no pudo iniciar la aplicación.';
+    case 'desktop_window_unconfirmed':return 'Windows no confirmó una ventana visible. No se repitió la apertura.';
+    case 'cancelled':return 'Acción cancelada.';
+    default:return 'No recibí una confirmación de apertura de Windows. No se repitió la acción.';
+  }
+}
+
+/** A submitted command can request at most one follow-up on the same app. */
+async function changeWindow(api:DesktopApi,appId:string,action:DesktopWindowAction,current:()=>boolean,
+  requestId:string|undefined,options:DesktopOptions,prefix=''):Promise<DesktopResult>{
+  const result=(text:string)=>({response:prefix+text});
+  if(!current())return result('Acción cancelada.');
+  options.progress?.('windows');
+  try{
+    const windows=await api.desktopAppWindows(appId);
+    if(!current())return result('Acción cancelada.');
+    if(!windows.length)return result('No encontré una ventana visible de esa app.');
+    if(windows.some(w=>!w.id||w.appId!==appId))return result('No pude verificar a qué aplicación pertenece la ventana.');
+    if(windows.length>1)return {...result('Hay varias ventanas abiertas. Elige dónde aplicar la acción.'),windows};
+    const window=windows[0];
+    if(action==='maximize'&&window.maximized&&!window.minimized)return result('La ventana ya está maximizada.');
+    if(action==='minimize'&&window.minimized)return result('La ventana ya está minimizada.');
+    options.progress?.('apply');
+    if(!current())return result('Acción cancelada.');
+    await api.desktopWindowAction(window.id,action,requestId);
+    const receipt={maximize:'Windows confirmó que la ventana está maximizada.',minimize:'Windows confirmó que la ventana está minimizada.',restore:'Windows confirmó que la ventana se restauró.',focus:'Windows confirmó que la ventana quedó al frente.'};
+    return result(receipt[action]);
+  }catch{
+    return result('No pude confirmar el cambio de ventana. No repetí la acción.');
+  }
+}
+
+export async function executeDesktopCommand(api:DesktopApi,command:DesktopCommand,current:()=>boolean,requestId?:string,options:DesktopOptions={}):Promise<DesktopResult>{
+  if(!current())return {response:'Acción cancelada.'};
+  options.progress?.('catalog');
+  let apps:DesktopAppChoice[];
+  try{apps=await api.desktopAppCatalog(false,normalize(command.appId)==='codex');}
+  catch{return {response:'No pude leer el catálogo de aplicaciones de Windows.'};}
+  if(!current())return {response:'Acción cancelada.'};
+  const matches=apps.filter(app=>app.id===command.appId||normalize(app.name)===normalize(command.appId)||alias(app.name)===command.appId);
+  if(matches.length!==1)return {response:matches.length?'Hay varias apps con ese nombre. Indica cuál quieres abrir.':'No encontré esa app instalada. Revisa su nombre o instálala antes de continuar.'};
+  const app=matches[0];
+  if(!app.available)return {response:'Esa app no está instalada en este PC.'};
+  if(command.action==='open'?(!app.canOpen||(command.afterOpen&&!app.canControl)):!app.canControl)return {response:'Esta acción está excluida para esa app. Puedes cambiarla en Configuración → Asistente.'};
+  if(command.action==='open'){
+    options.progress?.('launch');
+    if(!current())return {response:'Acción cancelada.'};
+    let receipt:Awaited<ReturnType<DesktopApi['desktopAppOpen']>>;
+    try{receipt=await api.desktopAppOpen(app.id,requestId);}
+    catch(error){return {response:openingError(error)};}
+    if(!['opened','focused','already_open'].includes(receipt?.kind))return {response:openingError(null)};
+    if(!current())return {response:'Acción terminada; la conversación cambió.'};
+    const response=receipt.kind==='already_open'
+      ? `Listo, ${app.name} ya tiene una ventana abierta.${receipt.focus==='not_confirmed'?' Windows no confirmó que quedara al frente.':''}`
+      : receipt.kind==='focused'?`Listo, puse ${app.name} al frente.`:`Listo, abrí ${app.name}.`;
+    if(command.afterOpen){
+      if(command.afterOpen==='focus'&&receipt.kind==='focused')return {response};
+      return changeWindow(api,app.id,command.afterOpen,current,requestId,options,response+' ');
+    }
+    if(!command.projectName)return {response};
+    options.progress?.('project');
+    let context:NovoLocalContext;
+    try{
+      context=await api.contextSearch(command.projectName);
+    }catch{
+      if(!options.projectAccess)return {response:`${response} No pude consultar el contexto de ${command.projectName}.`};
+      context={text:'',folders:[],matchedFiles:0};
+    }
+    if(!current())return {response};
+    const name=normalize(command.projectName);
+    const projects=(context.projectHints??[]).filter(h=>normalize(h.name.split(/[\\/]/).pop()??'')===name||normalize(h.repository?.split('/').pop()??'')===name);
+    const local=projects.filter(project=>project.source==='folder');
+    const identities=new Set((local.length?local:projects).map(project=>normalize(project.repository??project.name)));
+    // An explicitly named web project does not require pairing a folder.
+    // Never send mismatched local files, account details or unrelated hints as fallback.
+    if(!projects.length&&options.projectAccess){
+      context={text:'',folders:[],matchedFiles:0};
+    }else if(local.length>1||identities.size!==1||!context.text||context.matchedFiles===0)return {response:`${response} Necesito contexto de ${command.projectName}: elige su carpeta en Configuración → Asistente o dime qué tarea quieres retomar. No tengo información suficiente para continuar ese proyecto.`};
+    const message=command.projectQuery==='pendingTasks'
+      ? `¿Qué tareas pendientes de ${command.projectName} puedes confirmar y de qué fuente viene cada una? Usa sólo el contexto autorizado. Si ninguna está confirmada, indícalo.`
+      : `Continuemos con ${command.projectName}. Usa sólo el contexto autorizado disponible; si falta la tarea o el siguiente paso, pregúntame.`;
+    return {response,continuation:{message,context}};
+  }
+  return changeWindow(api,app.id,command.action,current,requestId,options);
 }
