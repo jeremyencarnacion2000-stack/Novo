@@ -1,3 +1,4 @@
+import { quickCommand, type QuickHandler } from '../core/quick-command';
 import { stepTrack,signalBars } from './activity';
 // Chat view — DOM port of PromptView / ChatBubble / TypingDotsView /
 // ModelPickerView from IslandViewContent.swift.
@@ -295,7 +296,7 @@ function buildPicker(onChange: () => void): Picker {
 
 // ── View ──────────────────────────────────────────────────────────────────────
 
-export function buildPrompt(onHeightChange: () => void): ViewHost {
+export function buildPrompt(onHeightChange: () => void, quick?:QuickHandler): ViewHost {
   const el = h('div', { class: 'view' });
   let child: ViewHost | null = null;
   let backend = '';
@@ -309,7 +310,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       child = null;
       previous?.dispose?.();
       State.chatHistory = [];
-      child = wanted === 'codex' ? buildCodexPrompt(onHeightChange) : buildAccountPrompt(onHeightChange);
+      child = wanted === 'codex' ? buildCodexPrompt(onHeightChange) : buildAccountPrompt(onHeightChange,quick);
       child.el.classList.remove('view');
       child.el.style.height = '100%';
       clear(el);
@@ -328,7 +329,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
 }
 
 /** The signed-in Novo account and server history remain independent of local plan chat. */
-function buildAccountPrompt(onHeightChange: () => void): ViewHost {
+function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): ViewHost {
   let dictation: CompanionDictation | null = null;
   const playback=buildReplySpeech(()=>dictation?.cancel());
   const conversations=buildChoiceMenu('novo-conversations',t('Conversación de Novo'),value=>{++speechTurn;playback.stop();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;void controller.selectConversation(value);},open=>{body.classList.toggle('history-open',open);});
@@ -348,7 +349,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   const input=h('input',{class:'chat-input',type:'text',maxlength:12000,'aria-label':tl('Mensaje para Novo'),placeholder:tl('Habla con Novo…')});
   const send=h('button',{class:'send-btn','aria-label':tl('Enviar mensaje')},svg(ICONS.arrowUp,11));
   const voiceButton=h("button",{type:"button",class:"novo-voice-button","aria-label":tl(VOICE_LABELS.start),title:tl(VOICE_LABELS.start)},svg(ICONS.mic,14,{stroke:1.8}));
-  const cancel=h('button',{class:'novo-chat-link',text:tl('Cancelar respuesta'),onclick:()=>{cancelDesktop();void controller.cancel();}});
+  const cancel=h('button',{class:'novo-chat-link',text:tl('Cancelar respuesta'),onclick:()=>{if(localBusy&&!localRequestId){++speechTurn;localExchange=null;}cancelDesktop();void controller.cancel();}});
   const bar=h('div',{class:'chat-bar'},input,cancel,voiceButton,send);
   const welcome=h('div',{class:'novo-welcome',hidden:true});
   const shortcuts=h('div',{class:'novo-starters',hidden:true});
@@ -414,7 +415,9 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     void Bridge.desktopActionCancel(localRequestId).catch(()=>{});
   }
   function canSubmit(){
-    return controller.canSend || (controller.canControlDesktop && !!(parseDesktopCommand(input.value||'')||parseDesktopPlan(input.value||'')||desktopPlanningGoal(input.value||'')));
+    const local=quick && !State.paused && controller.state.phase==='idle' && !controller.state.account?.revocationPending &&
+      controller.state.account?.state==='connected' && quickCommand(input.value||'');
+    return !!local || controller.canSend || (controller.canControlDesktop && !!(parseDesktopCommand(input.value||'')||parseDesktopPlan(input.value||'')||desktopPlanningGoal(input.value||'')));
   }
   function syncBadge(){
     const mode=State.paused?'Pausado':State.voiceSpeaking?'Hablando':State.voiceCaptureActive?
@@ -815,6 +818,20 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   async function submit(){if(dictation?.isListening){dictation.stop();return;}if(!input.value.trim()||!canSubmit()||localBusy)return;const text=input.value;
     const turn=++speechTurn;playback.stop();followLatest=true;
     review=null;target=undefined;retryVoice.hidden=true;voiceStatus.hidden=true;
+    const instant=quickCommand(text);
+    if(quick && instant){
+      if(State.paused || !speechAccount || controller.state.account?.revocationPending || controller.state.activeRequestId || State.pendingApproval)return;
+      const speak=voiceDraft;voiceDraft=false;input.value='';
+      localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;
+      localExchange={request:text,response:'Consultando…'};localBusy=true;draw();
+      const valid=()=>currentSpeechTurn(turn)&&State.mode==='expanded'&&!State.paused&&!State.pendingApproval;
+      try{
+        const response=await quick(instant,speechAccount,valid);
+        if(valid())localExchange={request:text,response};
+      }catch{if(valid())localExchange={request:text,response:'No pude comprobar el resultado. Revisa la isla.'};}
+      finally{localBusy=false;if(!disposed){draw();if(valid())playback.readReply(speak);onHeightChange();}}
+      return;
+    }
     const plan=parseDesktopPlan(text);
     if(plan&&controller.canControlDesktop){
       localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=plan;voiceDraft=false;input.value='';

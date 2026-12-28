@@ -24,3 +24,14 @@ test('activity streak does not end before today is over',()=>{
   assert.deepEqual(streak([1,2,1,0,1,2,0]),{current:2,best:3})
   assert.deepEqual(streak([2,0,0]),{current:0,best:1})
 })
+
+import {quickCommand} from '../src/core/quick-command.ts'
+test('instant commands accept a complete request, never a fragment, negative or sensitive action',()=>{
+  assert.deepEqual(quickCommand('Novo, ¿qué tengo hoy?'),{kind:'brief'})
+  assert.deepEqual(quickCommand('Inicia un bloque de foco de veinticinco minutos.'),{kind:'focus',minutes:25})
+  assert.deepEqual(quickCommand('Pon un temporizador de 5 minutos'),{kind:'focus',minutes:5})
+  assert.deepEqual(quickCommand('Pausa la música, por favor.'),{kind:'media',action:'pause'})
+  for(const phrase of ['no pauses la música','di pausa la música','pausa la música y apaga el wifi',
+      'pon un temporizador de 0 minutos','inicia foco de 999 minutos','conecta el wifi','borra mi agenda','canción anterior\notra orden'])
+    assert.equal(quickCommand(phrase),null)
+})

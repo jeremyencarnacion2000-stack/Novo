@@ -92,3 +92,7 @@ Para compartir contexto de Codex, confía sus hooks desde Codex con `/hooks` y e
 ## Licencias
 
 Derivado de [Coucou](https://github.com/Louis-CFM/coucou), revisión `a7bd575e90253673e7e08370a78f1261eb53ac2f`, bajo licencia MIT. Se conserva el nombre del relé `coucou-hook.exe` por compatibilidad. Consulta `THIRD-PARTY-LICENSE.txt` para los avisos completos y la licencia de Manrope.
+
+#### Órdenes rápidas en el chat de Cuenta Novo
+
+Con una cuenta conectada puedes decir «Novo», esperar la señal y preguntar «¿Qué tengo hoy?», «¿Qué sigue en mi agenda?» o «¿Cuánta batería queda?». Prueba «Inicia un bloque de foco de 25 minutos», «Pausa el foco», «Reanuda el foco», «Pausa la música» y «Siguiente canción». Las frases reconocidas usan el mismo reloj de la isla y el reproductor activo de Windows. Las consultas de agenda leen las tareas de la cuenta. Estas órdenes no necesitan generar una respuesta con un modelo.

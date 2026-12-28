@@ -1,12 +1,28 @@
 # Novo Companion · arquitectura de integración
 
-Actualizado el 23 de diciembre de 2026. Esta es la hoja de ruta del escritorio vinculada al estado del repositorio. El objetivo es llevar las capacidades del Cognitive Twin a Windows, con continuidad entre web, voz, aplicaciones y proyectos, y expresiones propias de Novo.
+Actualizado el 28 de diciembre de 2026. Esta es la hoja de ruta del escritorio vinculada al estado del repositorio. El objetivo es llevar las capacidades del Cognitive Twin a Windows, con continuidad entre web, voz, aplicaciones y proyectos, y expresiones propias de Novo.
 
-## Base de esta candidata
+## Base histórica de la integración
 
 - `main` en `1a24926963ce4ec084315c15d0a80cd5ee82d9c5`, con las mejoras web y MCP de diciembre.
 - PR [#40](https://github.com/jeremyencarnacion2000-stack/Novo/pull/40) (dictado local) y [#41](https://github.com/jeremyencarnacion2000-stack/Novo/pull/41) (asistencia de escritorio), acumulados hasta `88dfff0f6a6444d03895db0df79760bec2e37182`. Conflicto de contexto resuelto conservando la zona horaria que exige el agregador actual y la comprobación del permiso de tareas.
 - Se conserva el identificador Tauri, la conexión de cuenta, los hooks existentes y las preferencias. La versión de desarrollo parte de 0.2.18. No representa una actualización instalada ni una publicación de producción.
+
+## Decisiones del Companion 0.2.21 para Windows
+
+La base de esta entrega es la versión 0.2.20 del [PR 53](https://github.com/jeremyencarnacion2000-stack/Novo/pull/53). La isla conserva el cursor propio, el avatar, la captura puntual de una aplicación y la revisión de operaciones delicadas.
+
+Revisamos [OpenUltron en 61d8066](https://github.com/codeWithNitish01/OpenUltron/tree/61d8066942fce01670c6c2f49be9f477aea59512). Su [NOTICE](https://github.com/codeWithNitish01/OpenUltron/blob/61d8066942fce01670c6c2f49be9f477aea59512/NOTICE) identifica a OpenJarvis como proyecto de origen. La adaptación de órdenes rápidas en Novo es una implementación propia en TypeScript. El paquete de Windows no incluye un segundo agente ni los pesos de OpenUltron.
+
+| Función de referencia | Capacidad de Novo | Decisión y prueba de aceptación |
+| --- | --- | --- |
+| Órdenes inmediatas | El chat y la voz comparten el reloj, la agenda y el reproductor de la isla | Integrado. Probar «pausa la música» sin llamar al modelo y «no pauses la música» sin activar el control |
+| Resumen diario | GET de agenda con permisos y dispositivo activo | Integrado para tareas. «Qué tengo hoy» lee hasta tres pendientes. Los eventos de otros calendarios quedan fuera de este resumen |
+| Conversación por voz | Detector local, dictado, voz de Windows y borradores | Integrado el turno al decir Novo. El botón del micrófono mantiene la edición. Para el turno siguiente se vuelve a decir el nombre |
+| Turnos consecutivos e interrupción | [OpenUltron](https://github.com/codeWithNitish01/OpenUltron/blob/61d8066942fce01670c6c2f49be9f477aea59512/src/ultron/ultron_desktop.py) permite hablar encima de la respuesta | Evaluar con consentimiento, tiempo visible de escucha, altavoces y ruido. Medir falsas órdenes por eco y televisión en español |
+| Identificación del hablante | El [filtro de OpenUltron](https://github.com/codeWithNitish01/OpenUltron/blob/61d8066942fce01670c6c2f49be9f477aea59512/src/ultron/voice_id.py) acepta audio cuando falta una puntuación o falla el modelo | Evaluarlo solo como filtro opcional de ruido. Conservar cuenta, dispositivo, permisos y confirmación de operaciones delicadas |
+| Pilot y cursor | Windows UI Automation, captura puntual, cursor visual y pasos acotados | Mantener un único ejecutor. Priorizar parada global al intervenir el usuario, validación de resultados y continuidad de ventana. Un clic aceptado por Windows no garantiza que la aplicación cumplió la instrucción |
+| Control entre teléfono y PC, cámara y memoria | Novo tiene identidad, Twin y conectores propios | Posponer los nuevos canales de control y la cámara. Requerir emparejamiento revocable, alcance por dispositivo y una señal visible de captura |
 
 ## Reparto de responsabilidades
 
@@ -34,8 +50,9 @@ OpenJarvis escucha en loopback del host de Novo en esta candidata. Vercel no pue
 | [Novo](https://github.com/jeremyencarnacion2000-stack/Novo) | Twin, permisos, identidad, API, historial, proyectos y conectores | Base del producto |
 | [Coucou](https://github.com/Louis-CFM/coucou/tree/a7bd575e90253673e7e08370a78f1261eb53ac2f) | Ventanas Tauri, hooks, tray, arrastre y poses existentes | Derivación funcional. Conservar compatibilidad, sustituir gradualmente diseño y comportamiento heredado |
 | [OpenJarvis](https://github.com/open-jarvis/OpenJarvis/tree/484de900c7238442d4e049e185de6af679519192) | Agente, motor compatible, MCP, inferencia y herramientas | Integración limitada de lectura del proyecto. Ahora `OrchestratorAgent` de dos turnos, una única herramienta de instantánea autorizada |
-| [Freefall](https://github.com/walidboulanouar/freefall/tree/5eacc6ac6225f3ae2a6d122ddeb70dbf8dff1f9d) | Identidad de proceso y ventana, UI Automation, captura por aplicación, verificación, arbitraje de entrada | Adaptación MIT en `desktop_apps/freefall.rs` para identidad de proceso y redacción de títulos protegidos. UI Automation acotada incorporada para inspección, foco, selección de pestañas y casillas binarias; captura y acciones generales pendientes. Su cliente Windows 0.3.0 está en preview |
-| [Bible Strong Avatar Lab](https://github.com/smontlouis/bible-strong-avatar-lab/tree/ad8b23e1bb40e6148506cc787afa5162321c2e3f) | Geometría procedural, catálogo de estados, animaciones y expresiones reutilizables | Laboratorio en `companion/windows/design/twin-avatar.html`, packages MIT `avatar-web` y `avatar-core` 1.3.0 fijados. Personaje original `novo-twin.avatar.json`, mapa de los 12 estados reales. El Studio AGPL no forma parte del producto |
+| [Freefall](https://github.com/walidboulanouar/freefall/tree/5eacc6ac6225f3ae2a6d122ddeb70dbf8dff1f9d) | Identidad de ventana, lectura de controles y verificación | Adaptación MIT de identidad y filtrado de títulos. Novo añade UI Automation, captura puntual, señalamiento, clic y desplazamiento en ventanas compatibles |
+| [Bible Strong Avatar Lab](https://github.com/smontlouis/bible-strong-avatar-lab/tree/ad8b23e1bb40e6148506cc787afa5162321c2e3f) | Geometría y expresiones | Avatar Twin integrado en la isla. Se conservan poses y vestuario compatibles |
+| [OpenUltron](https://github.com/codeWithNitish01/OpenUltron/tree/61d8066942fce01670c6c2f49be9f477aea59512) | Órdenes inmediatas y experiencia de conversación | Referencia para el control de la isla por voz. Ver decisiones de 0.2.21 |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) y [Silero VAD](https://github.com/snakers4/silero-vad) | Dictado y detección de voz locales | Recursos fijados por SHA-256. Se conserva el motor que ya está integrado |
 | [Vosk](https://github.com/alphacep/vosk-api), [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Motores de comparación STT ES/EN | Comparación en hardware real. Las métricas históricas aún no justifican cambiar el motor |
 | [openWakeWord](https://github.com/dscripka/openWakeWord) | Detector local del nombre Novo | Evaluar pronunciación dominicana y falsos positivos. La candidata incluye un detector opcional basado en System.Speech y requiere aceptación real |

@@ -379,3 +379,45 @@ test('connected wake sends one final utterance and reads its reply, while a mic 
     assert.equal(sent('novo_chat_start').length,1)
   } finally {view.dispose();internals.invoke=original;Object.assign(State,previous)}
 })
+
+test('the active focus clock and media use the local voice path without a chat, context scan or duplicate transport', async t=>{
+  const {buildFocus}=await import('../src/views/focus.ts')
+  const original=internals.invoke
+  const previous={settings:State.settings,mode:State.mode,view:State.view,paused:State.paused,focusCountdown:State.focusCountdown}
+  t.mock.method(Sound,'play',()=>{})
+  const flush=()=>new Promise(resolve=>setTimeout(resolve,7))
+  calls.length=0
+  State.settings={...DEFAULT_SETTINGS,voiceWakeEnabled:true,voiceInputMode:'local'}
+  State.mode='expanded';State.view='prompt';State.paused=false
+  internals.invoke=async(cmd,args)=>{
+    const result=await original(cmd,args)
+    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:'test'},capabilities:{aiChat:true,taskRead:true}}}
+    if(cmd==='novo_chat_models'||cmd==='novo_conversations')return []
+    if(cmd==='novo_agenda')return {owner:'test',tasks:[{id:'a',status:'in-progress',title:'Repasar SQL'}],activity:[]}
+    if(cmd==='island_status')return {battery:64,media:{source:'player',playing:true,toggle:true}}
+    if(cmd==='media_control')return true
+    return result
+  }
+  const desk=buildFocus({})
+  const view=buildPrompt(()=>{},desk.quick)
+  const sent=name=>calls.filter(([id])=>name===id).map(([,args])=>args)
+  try{
+    view.el.querySelector('.chat-input').value=''
+    await flush()
+    window.dispatchEvent(new Event(NOVO_WAKE_EVENT));await flush()
+    const requestId=sent('voice_input_start').at(-1).requestId
+    emit('novo-voice-input',{requestId,state:'listening'})
+    emit('novo-voice-input',{requestId,state:'finished',text:'Inicia el foco de 15 minutos'})
+    await flush()
+    assert.match(State.focusCountdown,/Foco 1[45]:/)
+    assert.match(sent('voice_speak')[0].text,/15 minutos/)
+    assert.deepEqual(sent('novo_chat_start'),[])
+    assert.deepEqual(sent('context_search'),[])
+    assert.match(await desk.quick({kind:'pause'},'test',()=>true),/en pausa/)
+    assert.match(await desk.quick({kind:'brief'},'test',()=>true),/Repasar SQL/)
+    assert.match(await desk.quick({kind:'battery'},'test',()=>true),/64/)
+    await desk.quick({kind:'media',action:'pause'},'test',()=>false)
+    await desk.quick({kind:'media',action:'pause'},'test',()=>true)
+    assert.deepEqual(sent('media_control'),[{source:'player',action:'pause'}])
+  } finally {view.dispose();desk.focus.dispose();internals.invoke=original;Object.assign(State,previous)}
+})

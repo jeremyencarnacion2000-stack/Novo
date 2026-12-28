@@ -1,3 +1,4 @@
+import type { QuickHandler } from '../core/quick-command'
 import { Bridge, onEvent } from '../core/bridge'
 import { State } from '../core/state'
 import { Sound } from '../core/sound'
@@ -55,7 +56,7 @@ function history(agenda:Agenda|null,github:boolean,actions:ViewActions,change:()
     const cell=h('i',{class:'nf-level-'+Math.min(4,n),title:day(date)+' · '+n})
     cell.style.gridRow=String(i%7+2)
     cell.style.gridColumn=String(1+Math.floor(i/7))
-    if(i%7===0&&date.getMonth()!==month&&i<length-14){
+    if(i%7===0&&date.getMonth()!==month&&i<length-14&&(i===0||i>=21||!github)){
       const label=span(date.toLocaleDateString('es',{month:'short'}))
       label.style.gridRow='1'
       label.style.gridColumn=String(1+Math.floor(i/7))
@@ -75,7 +76,7 @@ function history(agenda:Agenda|null,github:boolean,actions:ViewActions,change:()
   return pane
 }
 
-export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost}{
+export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;quick:QuickHandler}{
   const glance=h('div',{class:'view nf nf-glance'})
   const focus=h('div',{class:'view nf nf-focus'})
   const panel=h('div',{class:'nf-panel'}), bar=h('div',{class:'nf-bar'})
@@ -383,5 +384,54 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost}
   function dispose(){
     dead=true;++epoch;clearInterval(interval);unsub();unlisten?.()
   }
-  return {glance:{el:glance,sync},focus:{el:focus,sync,dispose}}
+  const quick:QuickHandler=async (cmd,user,valid)=>{
+    const now=new Date()
+    const allowed=()=>!dead&&valid()&&!State.paused
+    if(!allowed())return 'Acción cancelada.'
+    if(cmd.kind==='time')return 'Son las '+time(now)+'.'
+    if(cmd.kind==='battery'||cmd.kind==='media'){
+      const info=await Bridge.islandStatus()
+      if(!allowed())return 'Acción cancelada.'
+      system=info
+      if(cmd.kind!=='media')return info.battery==null?'Windows no informa la batería.':
+        'Queda un '+info.battery+' por ciento de batería.'+(info.charging?' Está cargando.':'')
+      const m=info.media,a=cmd.action
+      if(!m)return 'No hay un reproductor activo en Windows.'
+      if(a==='play'&&m.playing)return 'La música ya está sonando.'
+      if(a==='pause'&&!m.playing)return 'La reproducción ya está en pausa.'
+      const supported=a==='next'||a==='previous'?m[a]:m.toggle
+      if(!supported||!await Bridge.mediaControl(m.source,a))return 'El reproductor no aceptó ese control.'
+      lastStatus=0
+      return {pause:'Reproducción en pausa.',play:'Reproducción reanudada.',next:'Siguiente canción.',previous:'Canción anterior.'}[a]
+    }
+    if(!user)return 'Conecta tu cuenta de Novo.'
+    if(cmd.kind==='brief'||cmd.kind==='next'){
+      if(loading||writing)return 'La agenda se está actualizando. Inténtalo en un momento.'
+      await refresh()
+      if(!allowed()||!agenda||owner!==user)return 'No pude verificar tu agenda.'
+      const list=byDate(tasks(),'today',now)
+      if(cmd.kind==='next'){
+        const next=byDate(tasks(),'all',now).find(t=>t.scheduledStart&&Date.parse(t.scheduledStart)>now.getTime())
+        return next?'Lo próximo en tu agenda es '+next.title+', '+when(next,now)+'.':'No veo otra tarea con hora programada.'
+      }
+      if(!list.length)return 'No veo tareas pendientes para hoy.'
+      const intro=list.length===1?'Veo una tarea pendiente. ':'Veo '+list.length+' tareas pendientes. '
+      return intro+list.slice(0,3).map(t=>t.title+' · '+when(t,now)).join('. ')+'.'
+    }
+    if(owner!==user){
+      if(owner||loading||writing)return 'Espera a que se actualice la cuenta.'
+      owner=user;restoreTimer()
+    }
+    if(cmd.kind==='focus'){
+      if(active()&&timeLeft(timer))return 'Ya tienes un bloque. Quedan '+clock(timeLeft(timer))+'.'
+      timer=toggle(fresh(timer.id,cmd.minutes??timer.total/60000))
+      save()
+      return 'Inicié un bloque de '+timer.total/60000+' minutos. Termina a las '+time(new Date(timer.end!))+'.'
+    }
+    if(!active()||!timeLeft(timer))return 'No hay un bloque de foco en curso.'
+    if(cmd.kind==='pause'&&timer.end||cmd.kind==='resume'&&!timer.end){timer=toggle(timer);save()}
+    const seconds=Math.ceil(timeLeft(timer)/1000)
+    return (timer.end?'Foco activo. ':'Foco en pausa. ')+'Quedan '+Math.floor(seconds/60)+' minutos y '+seconds%60+' segundos.'
+  }
+  return {glance:{el:glance,sync},focus:{el:focus,sync,dispose},quick}
 }
