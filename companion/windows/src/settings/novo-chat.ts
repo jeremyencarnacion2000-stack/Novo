@@ -24,6 +24,11 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
   const languageHelp=h('p',{id:'novo-local-dictation-language-help',class:'hint',text:t("Automatic language detection can take longer. If you dictate in Spanish, choose Español to skip that detection. Your transcript stays in the draft until you send it.")});
   const localLanguage=h('div',{hidden:inputMode.value!=='local'},h('div',{class:'row'},h('label',{text:t('Idioma del dictado local')}),inputLanguage),languageHelp);
   const cloudConsent=h('div',{hidden:inputMode.value!=='cloud'},h('label',{class:'row'},voiceConsent,h('span',{text:t('Allow')})),h('p',{class:'hint',text:t('The speech service may process audio outside Novo. Novo receives only the text you send.')}));
+  const dialogue=h('input',{type:'checkbox',checked:settings.voiceConversationEnabled,'aria-label':'Conversación continua'});
+  dialogue.addEventListener('change',()=>{
+    const previous=settings.voiceConversationEnabled;settings.voiceConversationEnabled=dialogue.checked;
+    void save().catch(()=>{settings.voiceConversationEnabled=previous;dialogue.checked=previous;failure();});
+  });
   const spokenReplies=h('input',{type:'checkbox',checked:settings.voiceSpokenReplies,'aria-label':t("Read replies aloud")});
   const wake=h('input',{type:'checkbox',checked:settings.voiceWakeEnabled,disabled:inputMode.value!=='local','aria-label':'Activar al decir Novo'});
   const localVoice=h('select',{'aria-label':'Voz de Novo'},h('option',{value:'',text:t("Spanish (automatic)")}));
@@ -131,6 +136,8 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
     localLanguage,
     h('label',{class:'row'},wake,h('span',{text:'Activar al decir «Novo»'})),
     h('p',{class:'hint',text:'Con Cuenta Novo y voz local, di «Novo» y espera el tono. Tu frase se envía automáticamente al terminar y Novo responde en voz alta. El botón del micrófono solo dicta un borrador.'}),
+    h('label',{class:'row'},dialogue,h('span',{text:'Conversación continua al decir «Novo»'})),
+    h('p',{class:'hint',text:'Con voz local y activación por nombre, Novo vuelve a escuchar hasta 8 segundos después de cada respuesta. Las frases claras se envían solas. Di «Eso es todo» o pulsa Finalizar para cerrar. El micrófono manual solo dicta.'}),
     h('p',{class:'hint',text:t("Local dictation starts only when you press the microphone. Review the text before sending. Audio stays on this PC; low memory stops recognition.")}),cloudConsent,
     h('label',{class:'row'},spokenReplies,h('span',{text:t("Read replies aloud")})),
     h('div',{class:'row'},h('label',{text:'Voz de Novo'}),localVoice),localVoiceStatus,

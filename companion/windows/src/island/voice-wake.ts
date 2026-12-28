@@ -3,21 +3,27 @@ import { State } from '../core/state'
 
 export const NOVO_WAKE_EVENT = 'novo-start-wake-dictation'
 
+export const NOVO_STOP_EVENT = 'novo-stop-dialogue'
+
 export function registerVoiceWake(openChat: () => void) {
   let pending: string | null = null
   let pendingDone: Promise<void> | null = null
   let cancelling: Promise<void> | null = null
   let retry: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+  let stopOnly = false
 
-  const enabled = () => !stopped && State.settings.voiceWakeEnabled
+  const available = () => !stopped && State.settings.voiceWakeEnabled
     && State.settings.voiceInputMode === 'local' && State.settings.chatProvider !== 'codex'
     && !State.paused && !State.editingAgenda && (State.mode !== 'expanded' || ['prompt','empty','overview','glance','focus'].includes(State.view)) && !State.pendingApproval
-    && !State.voiceCaptureActive && !State.voiceSpeaking && !State.voiceDraftBlocked && !State.desktopChoiceOpen
+    && !State.voiceCaptureActive && !State.desktopChoiceOpen
+  const interruptible = () => State.voiceSession && State.mode==='expanded' && State.view==='prompt'
+    && (State.voiceSpeaking || State.stateOverride==='working' || State.stateOverride==='thinking')
+  const enabled = () => available() && (interruptible() || (!State.voiceSession && !State.voiceSpeaking && !State.voiceDraftBlocked
     && State.stateOverride !== 'working'
-    && State.stateOverride !== 'listening' && State.stateOverride !== 'thinking'
+    && State.stateOverride !== 'listening' && State.stateOverride !== 'thinking'))
   function sync() {
-    if (!enabled()) {
+    if (!enabled() || (pending && stopOnly!==interruptible())) {
       clearTimeout(retry)
       retry = undefined
       const cancelled = pending
@@ -41,12 +47,18 @@ export function registerVoiceWake(openChat: () => void) {
     if (pending || retry || cancelling) return
     const id = crypto.randomUUID()
     pending = id
-    const completion = Bridge.voiceWakeWait(id).then(detected => {
-      if (!detected || !enabled() || pending !== id) return
+    const interrupt = interruptible()
+    stopOnly = interrupt
+    const completion = Bridge.voiceWakeWait(id,interrupt).then(detected => {
+      if (!detected || !enabled() || pending !== id || interrupt!==interruptible()) return
       // The positive wait has already released the native microphone.
       pending = null
       pendingDone = null
       retry = setTimeout(() => { retry = undefined; sync() }, 450)
+      if(interrupt){
+        window.dispatchEvent(new Event(NOVO_STOP_EVENT))
+        return
+      }
       if (State.mode !== 'expanded' || State.view !== 'prompt') openChat()
       if (enabled() && State.mode === 'expanded' && State.view === 'prompt'
         && State.settings.voiceWakeEnabled && State.settings.voiceInputMode === 'local') {

@@ -24,7 +24,7 @@ test('AI proposal is not an executable script and rejects unknown commands or fi
 test('stop on unconfirmed intermediate window; never run remaining steps',async()=>{
   const events=[];const commands=parseDesktopPlan('Planifica: abre Bloc de notas; enfoca Edge; abre Edge');
   const r=await executeDesktopPlan(api(events,{desktopAppWindows:async()=>[]}),commands,()=>true,()=>String(events.length),()=>({}),()=>{});
-  assert.equal(events.length,1);assert.match(r.response,/Detuve/);assert.equal(r.confirmed,undefined);
+  assert.equal(events.length,1);assert.match(r.response,/Detuve/);assert.equal(r.confirmed,false);
 });
 test('preflight failure prevents all actions',async()=>{
   const events=[];const commands=parseDesktopPlan('Planifica: abre Bloc de notas; abre Otra');

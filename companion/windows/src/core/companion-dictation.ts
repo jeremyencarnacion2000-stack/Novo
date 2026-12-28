@@ -3,7 +3,7 @@ import { Bridge, onEvent } from './bridge';
 import { State } from './state';
 import { t } from '../i18n/i18n';
 type DictationSource = 'manual' | 'wake';
-interface Callbacks { transcript(text:string,recognized?:boolean,source?:DictationSource):void; listening(active:boolean,source?:DictationSource):void; preparing?():void; processing?():void; error(code:DictationError):void }
+interface Callbacks { transcript(text:string,recognized?:boolean,source?:DictationSource):void; listening(active:boolean,source?:DictationSource):void; stopped?():void; preparing?():void; processing?():void; error(code:DictationError):void }
 interface InputEvent { requestId:string; state:'listening'|'processing'|'finished'|'error'|'stopped'; text?:string; code?:string; emittedAtMs?:number }
 const errors:Record<string,DictationError>={speech_memory_low:'memory',speech_resources_missing:'resources',speech_resources_invalid:'resources',microphone_unavailable:'permission',no_speech:'no-speech',speech_uncertain:'uncertain',speech_disabled:'disabled',speech_busy:'busy',session_unavailable:'session'};
 
@@ -58,6 +58,7 @@ export class CompanionDictation {
         if(Number.isFinite(deliveryMs)&&deliveryMs>=0&&deliveryMs<=60000&&requestToDraftMs>=0&&requestToDraftMs<=90000)
           void Bridge.log('voice-draft '+JSON.stringify({requestId:event.requestId,deliveryMs,requestToDraftMs}));
       }else if(event.state==='error')this.callbacks.error(errors[event.code??'']??'failed');
+      else this.callbacks.stopped?.();
     }).then(stop=>{if(this.disposed)stop();else this.unsubscribe=stop;}).catch(()=>{this.available=false;});
   }
   get isListening(){return this.phase!=='idle'||this.browser.isListening;}

@@ -11,7 +11,7 @@ test('manual transcript waits for Send then runs the desktop action and asks for
   State.settings={...DEFAULT_SETTINGS,voiceInputMode:'local'};State.view='prompt';
   internals.invoke=async(cmd,args)=>{
     const result=await original(cmd,args);
-    if(cmd==='novo_account_status')return {state:'connected',revocationPending:false,authorization:{user:{id:'owner'},capabilities:{aiChat:true,twinRead:true}}};
+    if(cmd==='novo_account_status')return {state:'connected',revocationPending:false,authorization:{user:{id:'owner'},capabilities:{desktopControl:true,aiChat:true,twinRead:true}}};
     if(cmd==='novo_chat_models')return [{id:'auto',label:'Auto',allowsTwinMode:true}];
     if(['novo_conversations','novo_assistant_actions'].includes(cmd))return [];
     if(cmd==='desktop_app_catalog')return [{id:'editor',name:'Antigravity',available:true,canOpen:true,canControl:true,canRead:false}];

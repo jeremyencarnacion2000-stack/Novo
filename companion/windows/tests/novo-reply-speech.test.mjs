@@ -12,7 +12,7 @@ async function fixture(deferred=false,voiceSpokenReplies=true){
   let account='a';let finish;let continuation;const original=internals.invoke;
   internals.invoke=async(cmd,args)=>{
     const result=await original(cmd,args);
-    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:account},capabilities:{aiChat:true}},revocationPending:false};
+    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:account},capabilities:{desktopControl:true,aiChat:true}},revocationPending:false};
     if(cmd==='novo_chat_models')return [{id:'auto',label:'Auto',allowsTwinMode:false}];
     if(cmd==='novo_conversations')return [{id:'history-'+account,title:'History '+account,revision:1,updatedAt:''}];
     if(cmd==='novo_conversation_get')return {id:args.id,revision:2,messages:[{id:continuation==='fresh'?'project-reply':'reply',role:'assistant',content:continuation==='fresh'?'Current ClickHome answer':account==='b'?'Private history B':'Fresh server answer'}]};

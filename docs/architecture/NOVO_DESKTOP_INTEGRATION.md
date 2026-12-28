@@ -8,6 +8,16 @@ Actualizado el 28 de diciembre de 2026. Esta es la hoja de ruta del escritorio v
 - PR [#40](https://github.com/jeremyencarnacion2000-stack/Novo/pull/40) (dictado local) y [#41](https://github.com/jeremyencarnacion2000-stack/Novo/pull/41) (asistencia de escritorio), acumulados hasta `88dfff0f6a6444d03895db0df79760bec2e37182`. Conflicto de contexto resuelto conservando la zona horaria que exige el agregador actual y la comprobación del permiso de tareas.
 - Se conserva el identificador Tauri, la conexión de cuenta, los hooks existentes y las preferencias. La versión de desarrollo parte de 0.2.18. No representa una actualización instalada ni una publicación de producción.
 
+## Decisiones del Companion 0.2.22 para Windows
+
+La referencia de interacción es [Skydive](https://openai.com/index/meet-skydive/) y su ejecución guiada con cursor propio. Revisamos también [detección de turnos](https://platform.openai.com/docs/guides/realtime-vad) para separar captura, respuesta, seguimiento y cancelación. Novo mantiene su sistema local y su diseño, sin copiar la interfaz ni incorporar un ejecutor adicional.
+
+- La conversación continua es una preferencia independiente del dictado manual. La captura local se rearma tras el evento terminal de voz, con un margen de 350 ms. El nombre sigue sirviendo para iniciar una sesión, pero no hace falta repetirlo entre turnos.
+- Contexto efímero y acotado: identidad resuelta por el catálogo local, agenda, foco o reproductor; nunca se reutiliza una ventana o una captura antigua como autorización.
+- Un máximo de cuatro pasos directamente solicitados y reversibles se prepara con permisos y vuelve a verificar cada resultado. Una operación sensible conserva la revisión visual. La cancelación invalida el turno y solicita la parada del ejecutor nativo.
+- Mientras Novo habla o ejecuta, con wake habilitado, la escucha de interrupción es una gramática local limitada a «Novo para», «Novo silencio» y «Novo cancela». No es voz bidireccional de baja latencia; falta medir la detección física bajo eco, ruido y distintas voces.
+- Pruebas automatizadas: solicitudes corteses, secuencias, contexto verificado y expiración, retorno a la escucha, silencio, dictado independiente y cancelación de una secuencia pendiente. Debe validarse en Windows real antes de afirmar equivalencia con Skydive.
+
 ## Decisiones del Companion 0.2.21 para Windows
 
 La base de esta entrega es la versión 0.2.20 del [PR 53](https://github.com/jeremyencarnacion2000-stack/Novo/pull/53). La isla conserva el cursor propio, el avatar, la captura puntual de una aplicación y la revisión de operaciones delicadas.

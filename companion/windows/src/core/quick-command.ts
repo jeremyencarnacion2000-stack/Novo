@@ -1,6 +1,6 @@
 import type { Transport } from './agenda'
 
-export type QuickCommand = { kind:'time'|'battery'|'brief'|'next'|'pause'|'resume'|'remaining' }
+export type QuickCommand = { kind:'time'|'battery'|'brief'|'tomorrow'|'next'|'pause'|'resume'|'remaining' }
   | { kind:'media'; action:Transport }
   | { kind:'focus'; minutes?:number }
 export type QuickHandler = (command:QuickCommand,user:string,valid:()=>boolean)=>Promise<string>

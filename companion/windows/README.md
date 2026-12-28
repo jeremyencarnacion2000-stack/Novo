@@ -1,8 +1,16 @@
 # Novo Companion para Windows
 
-Versión de Windows **0.2.21**.
+Versión de Windows **0.2.22**.
 
 [Instalador anterior de la versión 0.2.15](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15-setup.exe) · [Alternativa MSI](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15.msi)
+
+## Novedades de 0.2.22
+
+- Conversación continua opcional en Configuración → Asistente → Voz y privacidad. Activa diciendo «Novo», o pulsa Conversar. Cada turno reconocido se envía automáticamente; tras terminar la respuesta hablada, escucha el siguiente turno. La captura de seguimiento espera hasta ocho segundos de silencio inicial. El botón con el micrófono conserva el dictado editable, sin envío automático.
+- Comprende solicitudes como «¿Puedes abrir Bloc de notas?», «Ahora maximízala», «¿Qué tengo hoy?», «¿Y mañana?» y «¿Cuánto queda?» según el contexto verificado. Las referencias caducan tras 90 segundos y la secuencia explícita admite hasta cuatro pasos reversibles.
+- Finaliza con «Eso es todo», con el botón Finalizar o Escape en la isla. Con la activación por voz habilitada, durante la respuesta o una tarea puedes intentar «Novo silencio»; la gramática de interrupción nunca ejecuta comandos. No hay conversación simultánea de voz libre.
+- Se mantienen los permisos de apps, el cursor propio, los controles de accesibilidad y las confirmaciones de operaciones sensibles. Las secuencias se detienen si no pueden confirmar un paso. No se habilitan acciones del sistema sin permisos ni se cambia el filtrado de confianza de Whisper.
+- La efectividad del micrófono y del reconocimiento de la interrupción depende de los recursos, altavoces y ruido del PC. La validación automatizada cubre los turnos, no sustituye una prueba acústica en el equipo.
 
 ## Novedades de 0.2.15
 

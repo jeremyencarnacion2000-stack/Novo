@@ -135,6 +135,7 @@ export interface Settings {
   voiceInputLanguage: 'auto'|'es'|'en';
   voiceLocalVoiceId: string;
   voiceWakeEnabled: boolean;
+  voiceConversationEnabled: boolean;
   voiceSpokenReplies: boolean;
   /** Model server addresses once connected; empty means not connected. */
   ollamaUrl: string;
@@ -193,6 +194,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceInputLanguage: 'auto',
   voiceLocalVoiceId: '',
   voiceWakeEnabled: false,
+  voiceConversationEnabled: false,
   voiceSpokenReplies: false,
   ollamaUrl: "",
   lmstudioUrl: "",
@@ -227,6 +229,7 @@ class AppState {
   isPinned = false;
   paused = false;
   voiceSpeaking = false;
+  voiceSession = false;
   voiceDraftBlocked = false;
   editingAgenda = false;
   focusCountdown = '';
