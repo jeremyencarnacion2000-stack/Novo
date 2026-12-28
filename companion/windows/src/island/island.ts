@@ -130,7 +130,16 @@ export class Island {
       this.fsm.greetComplete();
       this.onGreetingDone?.();
     };
+    let held = false;
     State.subscribe(() => {
+      const hold = State.mode === 'expanded' && (State.editingAgenda ||
+        (State.view === 'prompt' && (State.voiceCaptureActive || State.voiceSpeaking || State.voiceDraftBlocked || State.desktopChoiceOpen)));
+      if (held !== hold) {
+        held = hold;
+        this.fsm.pinned = hold || State.isPinned;
+        if (hold) this.fsm.cancelTimers();
+        else if (!this.wasInIsland && State.mode === 'expanded') this.fsm.mouseLeft();
+      }
       this.dirty = true;
       this.ensureRunning();
     });
@@ -733,6 +742,7 @@ export class Island {
 
   // ── Input ───────────────────────────────────────────────────────────────────
 
+  private glanceDelay?: number;
   private wireInput() {
     // The wake strip is the only thing the OS can hit while the island is hidden.
     this.wakeStrip.addEventListener("mouseenter", () => {
@@ -755,6 +765,8 @@ export class Island {
       }
       if (State.mode !== "expanded") {
         this.fsm.click();
+        if (this.fsm.state === 'home' && !State.pendingApproval &&
+            (State.view === 'empty' || (State.view === 'overview' && State.tasks.every(t => t.isIntegration && t.state === 'idle')))) this.setView('focus');
         return;
       }
       if (this.isBotHit(e.clientX, e.clientY)) {
@@ -856,6 +868,14 @@ export class Island {
       y >= rect.y - HIT_MARGIN && y <= rect.y + rect.h + HIT_MARGIN;
 
     if (inIsland && !this.wasInIsland) {
+      clearTimeout(this.glanceDelay);
+      this.glanceDelay = window.setTimeout(() => {
+        if (this.wasInIsland && State.mode === 'compact' && !State.pendingApproval && !State.paused &&
+            !State.fileDragOver && !this.desktop.carrying && !this.botPress &&
+            !State.tasks.some(task => !task.isIntegration && task.state !== 'idle')) {
+          this.alert('glance', { quiet: true });
+        }
+      }, 360);
       if (this.fsm.state === "coucou") this.greeting.hover();
       this.fsm.mouseEntered();
     }
@@ -1029,7 +1049,7 @@ export class Island {
     // The drop canvas draws its own Mochi; two of them would overlap. Out on the
     // desktop, he isn't here at all.
     const away = State.mochiOnDesktop;
-    const visible = p.opacity > 0 && !greetingActive && !this.uploadActive && !away;
+    const visible = p.diameter > 0 && p.opacity > 0 && !greetingActive && !this.uploadActive && !away;
     this.botCanvas.style.opacity = visible ? "1" : "0";
     if (!visible) this.twinAvatar.hide();
 
@@ -1179,7 +1199,7 @@ export class Island {
       const label=this.activity.querySelector('.novo-compact-label')!;
       const status=State.paused?'En pausa':State.pendingApproval?'Revisar permiso':State.voiceSpeaking?'Hablando':
         State.voiceCaptureActive?(State.stateOverride==='thinking'?'Procesando':'Escuchando'):
-        State.voiceDraftBlocked?'Volver al chat':State.focusTask?.name||'Novo';
+        State.voiceDraftBlocked?'Volver al chat':State.focusCountdown||State.focusTask?.name||'Novo';
       if(label.textContent!==status)label.textContent=status;
       this.activity.dataset.active=String(State.voiceSpeaking||State.voiceCaptureActive);
     }

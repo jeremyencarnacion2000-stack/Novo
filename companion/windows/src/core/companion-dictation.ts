@@ -3,7 +3,7 @@ import { Bridge, onEvent } from './bridge';
 import { State } from './state';
 import { t } from '../i18n/i18n';
 type DictationSource = 'manual' | 'wake';
-interface Callbacks { transcript(text:string,recognized?:boolean):void; listening(active:boolean,source?:DictationSource):void; preparing?():void; processing?():void; error(code:DictationError):void }
+interface Callbacks { transcript(text:string,recognized?:boolean,source?:DictationSource):void; listening(active:boolean,source?:DictationSource):void; preparing?():void; processing?():void; error(code:DictationError):void }
 interface InputEvent { requestId:string; state:'listening'|'processing'|'finished'|'error'|'stopped'; text?:string; code?:string; emittedAtMs?:number }
 const errors:Record<string,DictationError>={speech_memory_low:'memory',speech_resources_missing:'resources',speech_resources_invalid:'resources',microphone_unavailable:'permission',no_speech:'no-speech',speech_uncertain:'uncertain',speech_disabled:'disabled',speech_busy:'busy',session_unavailable:'session'};
 
@@ -11,6 +11,7 @@ function isRepeatedFragment(text: string, source: DictationSource): boolean {
   const words = text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
   // Manual dictation keeps normal negation, but not a whole output of one looping word.
   if (words.length >= 6 && words.every(word => word === words[0])) return true;
+  if (source === 'wake' && (!words.length || (words.length === 1 && ['novo','nobo'].includes(words[0])))) return true;
   return source === 'wake' && words.length > 1
     && words.every(word => word === 'novo' || word === 'nobo' || word === 'no');
 }
@@ -52,7 +53,7 @@ export class CompanionDictation {
         const text=event.text?.trim();
         if(!text||text.length>12000||text.includes('\0')){this.callbacks.error('uncertain');return;}
         if(isRepeatedFragment(text,source)){this.callbacks.error('uncertain');return;}
-        this.callbacks.transcript(this.base+(this.base&&!/\s$/.test(this.base)?' ':'')+text,true);
+        this.callbacks.transcript(this.base+(this.base&&!/\s$/.test(this.base)?' ':'')+text,true,source);
         const deliveryMs=Date.now()-(event.emittedAtMs??NaN);const requestToDraftMs=performance.now()-this.started;
         if(Number.isFinite(deliveryMs)&&deliveryMs>=0&&deliveryMs<=60000&&requestToDraftMs>=0&&requestToDraftMs<=90000)
           void Bridge.log('voice-draft '+JSON.stringify({requestId:event.requestId,deliveryMs,requestToDraftMs}));

@@ -9,6 +9,7 @@ mod codex_context;
 mod codex_sessions;
 mod novo_account;
 mod novo_chat;
+mod island_status;
 mod claude;
 mod codex_plan;
 mod config_file;
@@ -761,6 +762,10 @@ pub fn run() {
             novo_chat::novo_chat_start,
             novo_chat::novo_chat_cancel,
             novo_chat::novo_assistant_actions,
+            novo_chat::novo_agenda,
+            novo_chat::novo_agenda_change,
+            island_status::island_status,
+            island_status::media_control,
             novo_chat::novo_assistant_action_decide,
             companion::companion_capture_set,
             companion::companion_pause_set,

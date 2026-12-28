@@ -380,7 +380,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   let review:Review|null=null;
   let target:DesktopCommand['target'];
   let windowName='';
-  let voiceDraft=false;let speakLocalResult=false;
+  let handsFree=false;let voiceDraft=false;let speakLocalResult=false;
   function showControls(snapshot?:DesktopElementSnapshot){
     localElements=snapshot?.controls??[];
     review=null;
@@ -441,7 +441,16 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   const currentSpeechTurn=(turn:number)=>!disposed&&turn===speechTurn&&State.view==='prompt';
   let stopSettings:(()=>void)|null=null;
   dictation=new CompanionDictation({
-    transcript(text,recognized){input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();},
+    transcript(text,recognized,source){
+      const auto=handsFree && source==='wake' && recognized && !input.value && !disposed
+        && State.mode==='expanded' && State.view==='prompt' && !State.paused && !State.pendingApproval
+        && !State.desktopChoiceOpen && !State.voiceSpeaking && !localBusy && !State.voiceDraftBlocked
+        && State.settings.voiceWakeEnabled && State.settings.voiceInputMode==='local';
+      handsFree=false;
+      input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();
+      // Use the same command parser, permissions and review UI as an explicit Send.
+      if(auto && canSubmit()) void submit();
+    },
     preparing(){
       State.voiceCaptureActive=true;welcome.hidden=true;shortcuts.hidden=true;
       voiceStatus.textContent=t('Preparando el micrófono…');voiceStatus.hidden=false;delete voiceStatus.dataset.error;
@@ -458,7 +467,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
       voiceButton.classList.toggle('listening',active);
       voiceButton.setAttribute("aria-label",t(active?VOICE_LABELS.stop:VOICE_LABELS.start));
       voiceButton.replaceChildren(svg(active?ICONS.stop:ICONS.mic,active?11:14,{stroke:1.8}));
-      voiceStatus.textContent=active?t("Listening… press the microphone button again to stop"):"";
+      voiceStatus.textContent=active&&handsFree?'Te escucho · Se enviará al terminar de hablar':active?t("Listening… press the microphone button again to stop"):"";
       voiceStatus.hidden=!active&&!voiceStatus.dataset.error;
       if(active)delete voiceStatus.dataset.error;
       if(active)welcome.hidden=true;
@@ -471,6 +480,9 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     },
     processing(){voiceStatus.textContent=t("Transcribing on this PC…");voiceStatus.hidden=false;State.stateOverride='thinking';State.notify();onHeightChange();},
     error(kind){
+      if(handsFree && speechAccount && !State.paused && ['uncertain','no-speech'].includes(kind))
+        playback.repeatPrompt();
+      handsFree=false;
       retryVoice.hidden=!['uncertain','no-speech','failed','busy'].includes(kind);
       voiceStatus.textContent=dictationMessage(kind);voiceStatus.hidden=false;welcome.hidden=true;shortcuts.hidden=true;voiceStatus.dataset.error='true';onHeightChange();
     },
@@ -840,9 +852,10 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
       return;
     }
     voiceStatus.hidden=true;delete voiceStatus.dataset.error;
-    dictation?.start(input.value,source);
+    handsFree=source==='wake' && !input.value;
+    if(!dictation?.start(input.value,source))handsFree=false;
   }
-  voiceButton.addEventListener('click', () => startVoiceDraft());
+  voiceButton.addEventListener('click', () => { handsFree=false; startVoiceDraft(); });
   const onWake = () => {
     if (!disposed && State.view === 'prompt' && !State.pendingApproval && !State.paused && !State.voiceSpeaking && !State.desktopChoiceOpen && !controller.state.activeRequestId && !localBusy && !dictation?.isListening) {
       startVoiceDraft('wake');
@@ -850,7 +863,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   };
   window.addEventListener(NOVO_WAKE_EVENT, onWake);
   conversations.el.addEventListener('click',()=>{playback.stop();dictation?.cancel();});
-  input.addEventListener('input',()=>{if(!dictation?.isListening){voiceStatus.hidden=true;retryVoice.hidden=true;}syncSend();});
+  input.addEventListener('input',()=>{handsFree=false;if(!dictation?.isListening){voiceStatus.hidden=true;retryVoice.hidden=true;}syncSend();});
   input.addEventListener('keydown',event=>{const key=(event as KeyboardEvent).key;if(key==='Escape'&&dictation?.isListening){event.preventDefault();dictation.cancel();voiceStatus.hidden=true;delete voiceStatus.dataset.error;}else if(key==='Enter'){event.preventDefault();void submit();}event.stopPropagation();});
   function onEscape(event:KeyboardEvent){
     if(event.key==='Escape'&&!localBusy&&State.desktopChoiceOpen&&!disposed&&State.view==='prompt'){

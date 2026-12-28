@@ -334,3 +334,48 @@ test('Novo rearms in open chat after uncertainty, defers to speech, and protects
     view.dispose();internals.invoke=original;Object.assign(State,previous);State.voiceSpeaking=false;
   }
 });
+
+test('connected wake sends one final utterance and reads its reply, while a mic press only dictates', async t=>{
+  const original=internals.invoke
+  const previous={settings:State.settings,mode:State.mode,view:State.view,paused:State.paused}
+  t.mock.method(Sound,'play',()=>{})
+  const flush=()=>new Promise(resolve=>setTimeout(resolve,10))
+  calls.length=0
+  State.settings={...DEFAULT_SETTINGS,voiceWakeEnabled:true,voiceInputMode:'local',voiceSpokenReplies:false}
+  State.mode='expanded';State.view='prompt';State.paused=false
+  internals.invoke=async(cmd,args)=>{
+    const result=await original(cmd,args)
+    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:'test'},capabilities:{aiChat:true}}}
+    if(cmd==='novo_chat_models')return [{id:'auto',allowsTwinMode:false}]
+    if(cmd==='novo_conversations')return []
+    if(cmd==='novo_chat_start'){
+      const data={requestId:args.input.requestId,conversationId:'thread',revision:1}
+      emit('novo-chat-event',{...data,type:'metadata',userMessageId:'u'})
+      emit('novo-chat-event',{...data,type:'complete',assistantMessageId:'a',modelId:'auto'})
+    }
+    if(cmd==='novo_conversation_get')return {id:'thread',title:'Chat',revision:1,messages:[{id:'a',role:'assistant',content:'Tienes tiempo para leer.'}]}
+    return result
+  }
+  const view=buildPrompt(()=>{})
+  const input=view.el.querySelector('.chat-input')
+  const sent=name=>calls.filter(([id])=>name===id).map(([,args])=>args)
+  try{
+    input.value=''
+    await flush()
+    window.dispatchEvent(new Event(NOVO_WAKE_EVENT));await flush()
+    const requestId=sent('voice_input_start').at(-1).requestId
+    emit('novo-voice-input',{requestId,state:'listening'})
+    emit('novo-voice-input',{requestId,state:'processing'})
+    assert.equal(sent('novo_chat_start').length,0)
+    for(let i=0;i<2;i++)emit('novo-voice-input',{requestId,state:'finished',text:'¿Tengo tiempo para leer?'})
+    await flush()
+    assert.deepEqual(sent('novo_chat_start').map(v=>v.input.message),['¿Tengo tiempo para leer?'])
+    assert.equal(input.value,'')
+    assert.deepEqual(sent('voice_speak').map(v=>v.text),['Tienes tiempo para leer.'])
+    view.el.querySelector('.novo-voice-button').fire('click');await flush()
+    emit('novo-voice-input',{requestId:sent('voice_input_start').at(-1).requestId,state:'finished',text:'Revisar mañana'})
+    await flush()
+    assert.equal(input.value,'Revisar mañana')
+    assert.equal(sent('novo_chat_start').length,1)
+  } finally {view.dispose();internals.invoke=original;Object.assign(State,previous)}
+})

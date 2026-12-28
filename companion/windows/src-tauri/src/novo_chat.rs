@@ -615,3 +615,30 @@ mod tests {
         }
     }
 }
+
+const AGENDA: &[&str] = &["api", "companion", "agenda"];
+
+#[tauri::command]
+pub async fn novo_agenda(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+) -> Result<serde_json::Value, SafeError> {
+    if window.label() != "island" {
+        return Err(SafeError::new("permission_required"));
+    }
+    account_get(&shared, AGENDA, 768 * 1024).await
+}
+
+#[tauri::command]
+pub async fn novo_agenda_change(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+    input: serde_json::Value,
+) -> Result<serde_json::Value, SafeError> {
+    if window.label() != "island" || input.to_string().len() > 4096
+        || !matches!(input["action"].as_str(), Some("create" | "complete"))
+    {
+        return Err(SafeError::new("permission_required"));
+    }
+    account_post(&shared, AGENDA, &input, 2048).await
+}
