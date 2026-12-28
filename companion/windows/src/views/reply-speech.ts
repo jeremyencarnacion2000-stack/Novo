@@ -14,6 +14,7 @@ export function buildReplySpeech(beforeSpeak:()=>void) {
   function draw() {
     if(disposed)return;
     const active=speech.state.status==='speaking'||speech.state.status==='starting';
+    if(State.voiceSpeaking!==active){State.voiceSpeaking=active;State.notify();}
     button.disabled=!text&&!active;
     button.setAttribute('aria-label',t(active?labels.stop:labels.read));
     button.setAttribute('aria-pressed',String(active));
@@ -30,6 +31,6 @@ export function buildReplySpeech(beforeSpeak:()=>void) {
     readReply(force=false){if((force||State.settings.voiceSpokenReplies)&&State.view==='prompt')play();},
     settingsChanged(){if(voice!==State.settings.voiceLocalVoiceId||(automatic&&!State.settings.voiceSpokenReplies))speech.stop();voice=State.settings.voiceLocalVoiceId;automatic=State.settings.voiceSpokenReplies;},
     stop:()=>speech.stop(),
-    dispose(){if(disposed)return;speech.dispose();disposed=true;},
+    dispose(){if(disposed)return;speech.dispose();disposed=true;if(State.voiceSpeaking){State.voiceSpeaking=false;State.notify();}},
   };
 }

@@ -4,6 +4,8 @@ mod catalog;
 mod freefall;
 pub mod planning;
 pub mod vision;
+#[cfg(windows)]
+mod pointer;
 use crate::{novo_account, settings, Shared};
 use catalog::App;
 use freefall::WindowTarget;
@@ -723,6 +725,15 @@ pub async fn desktop_analyze_capture(
         .finish_stream(&ticket);
     result
 }
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PointerAction {
+    Move,
+    Click,
+    ScrollUp,
+    ScrollDown,
+}
+
 #[tauri::command]
 pub async fn desktop_click_capture(
     window: tauri::WebviewWindow,
@@ -730,6 +741,7 @@ pub async fn desktop_click_capture(
     captures: State<'_, vision::CaptureRegistry>,
     capture_id: String,
     request_id: String,
+    operation: PointerAction,
     x: u32,
     y: u32,
 ) -> Result<(), novo_account::SafeError> {
@@ -745,7 +757,11 @@ pub async fn desktop_click_capture(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .begin_stream(request_id)?;
     let result = async {
-        let grant = captures.take(&capture_id, ticket.epoch)?;
+        let grant = if operation==PointerAction::Move {
+            captures.preview_point(&capture_id, ticket.epoch)?
+        }else{
+            captures.take(&capture_id, ticket.epoch)?
+        };
         let app = resolve_app(&grant.app_id)?;
         authorize_accessibility(&shared, &app).await?;
         #[cfg(windows)]
@@ -764,7 +780,7 @@ pub async fn desktop_click_capture(
             if !permissions(&shared, &app).read || !permissions(&shared, &app).control {
                 return Err(novo_account::SafeError::new("permission_required"));
             }
-            vision::click_snapshot(&grant, &fresh, x, y)
+            vision::click_snapshot(&grant, &fresh, x, y, operation)
         }
         #[cfg(not(windows))]
         {
@@ -786,6 +802,8 @@ pub fn desktop_capture_discard(
 ) {
     if window.label() == "island" {
         captures.clear();
+        #[cfg(windows)]
+        pointer::hide();
     }
 }
 #[tauri::command]

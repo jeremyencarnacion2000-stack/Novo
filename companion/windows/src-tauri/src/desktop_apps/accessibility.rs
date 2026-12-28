@@ -211,6 +211,7 @@ pub async fn apply(
     #[serde(deny_unknown_fields)]
     struct Receipt {
         verified: bool,
+        point: Option<[i32; 2]>,
     }
     let mut req = grant.request(mode)?;
     if mode == "set-text" {
@@ -228,6 +229,9 @@ pub async fn apply(
     let receipt: Receipt = run(req, ticket).await?;
     if !receipt.verified {
         return Err(novo_account::SafeError::new("unavailable"));
+    }
+    if let Some([x, y]) = receipt.point {
+        let _ = super::pointer::show(grant.target, x, y);
     }
     Ok(())
 }

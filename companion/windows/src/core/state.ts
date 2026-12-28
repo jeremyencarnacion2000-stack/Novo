@@ -226,6 +226,9 @@ class AppState {
 
   isPinned = false;
   paused = false;
+  voiceSpeaking = false;
+  voiceDraftBlocked = false;
+  voiceCaptureActive = false;
 
   uploadProgress = 0;
   uploadDuration = 2.4;

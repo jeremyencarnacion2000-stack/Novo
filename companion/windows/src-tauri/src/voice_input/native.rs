@@ -266,7 +266,12 @@ fn resources(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 struct Files(PathBuf);
 impl Drop for Files {
     fn drop(&mut self) {
-        for name in ["recording.wav", "result.json", "codex-hint.json"] {
+        for name in [
+            "recording.wav",
+            "result.json",
+            "codex-hint.json",
+            "recovery.json",
+        ] {
             let _ = fs::remove_file(self.0.join(name));
         }
         let _ = fs::remove_dir(&self.0);
@@ -303,10 +308,6 @@ fn run(
     if !memory_ready(available_memory()) {
         return Err("speech_memory_low".into());
     }
-    let started = Instant::now();
-    let resources = resources(app);
-    timings.resource_validation_ms = Some(started.elapsed().as_millis() as u64);
-    let resources = resources?;
     if request.cancelled.load(Ordering::SeqCst) {
         return Err("cancelled".into());
     }
@@ -339,6 +340,13 @@ fn run(
         return Err("speech_memory_low".into());
     }
     emit(app, request, "processing", None, None);
+    let started = Instant::now();
+    let resources = resources(app);
+    timings.resource_validation_ms = Some(started.elapsed().as_millis() as u64);
+    let resources = resources?;
+    if request.cancelled.load(Ordering::SeqCst) || !crate::voice::session_unlocked() {
+        return Err("cancelled".into());
+    }
     let root = crate::platform::local_dir().join("voice-requests");
     crate::platform::ensure_private_dir(&root).map_err(|_| "speech_unavailable")?;
     let directory = root.join(&request.id);
@@ -398,7 +406,7 @@ fn run(
     let validation_started = Instant::now();
     let result = transcript(&fs::read(&path).map_err(|_| "speech_uncertain")?);
     timings.transcript_validation_ms = Some(validation_started.elapsed().as_millis() as u64);
-    if !retry_codex_hint(language, samples.len(), result.as_ref().err().map(String::as_str))
+    if result.as_ref().err().map(String::as_str) != Some("speech_uncertain")
         || request.cancelled.load(Ordering::SeqCst)
         || !crate::voice::session_unlocked()
         || !memory_ready(available_memory())
@@ -408,12 +416,17 @@ fn run(
 
     // Reuse only this request's PCM, locally, and preserve the original result
     // unless the second decode passes the same confidence check.
-    let retry_output = files.0.join("codex-hint");
+    let Some(recovery) = recovery_audio(&samples) else {
+        return result;
+    };
+    if fs::write(files.0.join("recording.wav"), wav(&recovery)?).is_err() {
+        return result;
+    }
+    let retry_output = files.0.join("recovery");
     let Some(output_arg) = args.last_mut() else {
         return result;
     };
     *output_arg = retry_output.to_string_lossy().into_owned();
-    args.extend(["--prompt".into(), "Novo, Codex.".into()]);
     let retry = crate::project_work::process::run_guarded_diagnostics(
         &resources.join("whisper-cli.exe"),
         &args,
@@ -440,9 +453,7 @@ fn run(
         .map_err(|_| "speech_uncertain".to_string())
         .and_then(|bytes| transcript(&bytes))
     {
-        if exact_codex_draft(&recovered) {
-            return Ok(recovered);
-        }
+        return Ok(recovered);
     }
     result
 }
@@ -643,10 +654,16 @@ mod physical_acceptance {
 
     #[test]
     fn request_cleanup_removes_retry_output() {
-        let path = std::env::temp_dir().join(format!("novo-voice-cleanup-{}", uuid::Uuid::new_v4()));
+        let path =
+            std::env::temp_dir().join(format!("novo-voice-cleanup-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).unwrap();
         let files = Files(path.clone());
-        for name in ["recording.wav", "result.json", "codex-hint.json"] {
+        for name in [
+            "recording.wav",
+            "result.json",
+            "codex-hint.json",
+            "recovery.json",
+        ] {
             fs::write(path.join(name), b"synthetic").unwrap();
         }
         drop(files);

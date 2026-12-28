@@ -64,13 +64,15 @@ La rama de integración reúne las mejoras pendientes de voz y control con el No
 
 La identidad y el mapa de repositorios se documentan en [Novo Desktop Integration](../../docs/architecture/NOVO_DESKTOP_INTEGRATION.md). El renderizador MIT de Avatar Lab usa ahora el personaje propio de Novo en la isla y el escritorio. Las animaciones especiales de vestuario, carga de archivos y el Canvas de respaldo se conservan. La galería `/design/twin-avatar.html` también permite revisar sus estados sin acceso a cuenta ni dispositivos.
 
-### Prueba de Novo Companion 0.2.19
+### Prueba de Novo Companion 0.2.20
 
 En la laptop de destino instala el paquete Windows correspondiente al commit de la versión, conecta tu cuenta y habilita lectura/control únicamente en las apps que quieras usar.
 
+- En Configuración → Asistente, elige dictado local en español y activa «Novo». Di «Novo», espera el tono y dicta. El indicador confirma cuándo se abrió el micrófono. La voz deja un borrador que debes revisar y enviar. Si falla, vuelve a decir «Novo» sin cerrar el chat. La escucha se suspende al escribir, durante una respuesta hablada o mientras hay una decisión pendiente.
 - «Abre Bloc de notas y maximízalo».
+- «Pulsa Guardar en Editor», «Selecciona Inicio en Editor» y «Escribe "Hola" en Asunto de Editor» requieren una aplicación autorizada con esos nombres accesibles. Solo un destino inequívoco se propone directamente. Verifica el control y el texto antes de confirmar una vez. Cancelar o pulsar Esc descarta la propuesta.
 - «Inspecciona Bloc de notas»: los controles compatibles de UI Automation permiten enfocar, seleccionar, alternar, activar y reemplazar texto no protegido. No se envían teclas globales ni se leen contraseñas.
-- «Captura Bloc de notas»: una imagen PNG de la ventana seleccionada en memoria, nunca del monitor completo. Si la geometría es compatible, selecciona un punto y confirma un clic dirigido. Se rechaza si la ventana/captura cambió, está cubierta o el control no es compatible con el DPI requerido.
+- «Captura Bloc de notas»: una imagen PNG de la ventana seleccionada en memoria, nunca del monitor completo. Si la geometría es compatible, selecciona un punto y pulsa «Señalar» para ver el cursor verde de Novo sin desplazar el puntero de Windows. «Confirmar clic», «Subir» y «Bajar» consumen la captura. El marcador visual se desvanece y no bloquea los clics. El permiso vence a los 60 segundos. Se rechaza si la ventana/captura cambió, está cubierta o el control no es compatible con el DPI requerido.
 - «Enviar captura a IA y analizar»: autorización separada para compartir esa única imagen con Novo web y Gemini; el servidor requiere el permiso de lectura, control y chat. No se guarda en la conversación. Requiere proveedor visual configurado y disponible.
 - «Planifica: abre Bloc de notas; abre Calculadora; enfoca Bloc de notas» muestra pasos explícitos. «Planifica organizar mis aplicaciones para trabajar» permite solicitar al proveedor de IA de Novo una propuesta usando los nombres de hasta 128 apps autorizadas. El plan debe aprobarse antes de ejecutarse. Límite: seis pasos de apertura, ajuste e inspección de ventanas, con una posible consulta final de proyecto de Novo. No ejecuta scripts, automatización arbitraria ni acciones externas sin revisión.
 

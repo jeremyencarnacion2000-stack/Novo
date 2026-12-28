@@ -1,8 +1,9 @@
-import type {DesktopAppChoice,DesktopWindowChoice,DesktopElementSnapshot,DesktopWindowImage} from './bridge';
+import type {DesktopAppChoice,DesktopWindowChoice,DesktopElementSnapshot,DesktopElementChoice,DesktopWindowImage} from './bridge';
 import type {NovoLocalContext,NovoAuthorization} from './novo-chat';
 export type DesktopAppId=string
 export type DesktopWindowAction='focus'|'minimize'|'maximize'|'restore'
-export type DesktopCommand={appId:DesktopAppId;appName?:string;action:'open'|'inspect'|'capture'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
+export type ControlTarget = {kind:'invoke'|'select';label:string}|{kind:'set-text';label:string;value:string}
+export type DesktopCommand={target?:ControlTarget;appId:DesktopAppId;appName?:string;action:'open'|'inspect'|'capture'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
 
 const aliases:Record<string,DesktopAppId>={
   'chrome':'chrome','google chrome':'chrome','edge':'edge','microsoft edge':'edge',
@@ -23,6 +24,18 @@ const actions:[RegExp,DesktopCommand['action']][]=[
 export function parseDesktopCommand(text:string):DesktopCommand|null {
   if(text.length>512||/[\r\n\u0000-\u001f]/.test(text))return null
   const input=text.trim().replace(/^novo[,:]?\s+/i,'').replace(/[.!?]+$/,'').trim().replace(/\s+/g,' ')
+  // A named control is only a request for inspection. A fresh, unique
+  // match must still be reviewed by the user before any side effect.
+  const press=input.match(/^(pulsa|presiona|haz clic en|haz click en|selecciona) (?:el botón )?(.{1,100}?) en (.{1,120})$/iu);
+  const write=text.trim().replace(/^novo[,:]?\s+/i,'').match(/^escribe\s+["“]([^"“”]+)["”]\s+en\s+(.{1,100}?)\s+de\s+(.{1,120}?)\.?$/iu);
+  const match=press??write;
+  if(match){
+    const name=match[3].trim(),label=match[2].trim();
+    if(!name||!label||/\s+(?:y|and)\s+|[\\/:;|&<>]|--/iu.test(name+' '+label))return null;
+    const target:ControlTarget=write?{kind:'set-text',label,value:write[1]}:
+      {kind:normalize(match[1])==='selecciona'?'select':'invoke',label};
+    return {appId:alias(name)??name,action:'inspect',target};
+  }
   for(const [prefix,action] of actions){
     const match=input.toLocaleLowerCase().match(prefix)
     if(!match)continue
@@ -45,6 +58,17 @@ export function parseDesktopCommand(text:string):DesktopCommand|null {
 }
 
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+export function resolveControl(snapshot:DesktopElementSnapshot,target:ControlTarget):DesktopElementChoice|null{
+  if(snapshot.truncated)return null;
+  const matches=snapshot.controls.filter(item=>normalize(item.label)===normalize(target.label));
+  if(matches.length!==1||!matches[0].enabled)return null;
+  const item=matches[0];
+  const allowed=target.kind==='invoke'?item.canInvoke:target.kind==='select'?item.selected===false:item.canSetText;
+  return allowed?item:null;
+}
+export function localControlIntent(text:string){
+  return /^(?:novo[,:]?\s+)?(?:planifica(?:r)?\s*[: ].*?)?(?:pulsa |presiona |haz clic[k]? en |selecciona |escribe\s+["“])/iu.test(text.trim());
+}
 const alias=(name:string)=>Object.hasOwn(aliases,normalize(name))?aliases[normalize(name)]:undefined;
 const followUps:Record<string,DesktopWindowAction>={
   maximiza:'maximize',maximize:'maximize',minimiza:'minimize',minimize:'minimize',
@@ -219,6 +243,7 @@ export function parseDesktopPlan(text:string):DesktopCommand[]|null{
 }
 export function describeDesktopStep(command:DesktopCommand){
   const verbs={open:'Abrir',focus:'Enfocar',minimize:'Minimizar',maximize:'Maximizar',restore:'Restaurar',inspect:'Inspeccionar',capture:'Capturar'};
+  if(command.target)return 'Revisar «'+command.target.label+'» en '+(command.appName??command.appId);
   return verbs[command.action]+' '+(command.appName??command.appId)+(command.afterOpen?' → '+verbs[command.afterOpen]:'')+(command.projectName?' → consultar '+command.projectName:'');
 }
 export async function executeDesktopPlan(api:DesktopApi,commands:DesktopCommand[],current:()=>boolean,requestId:()=>string,options:(command:DesktopCommand)=>DesktopOptions,onStep:(index:number,total:number)=>void):Promise<DesktopResult>{

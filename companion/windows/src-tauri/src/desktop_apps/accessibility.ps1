@@ -92,6 +92,14 @@ $selected = $matching[0]
 $node = $selected.node
 $c = $node.Current
 if ($c.ProcessId -ne $targetPid -or $c.IsPassword -or !$c.IsEnabled -or $c.IsOffscreen -or (@($node.GetRuntimeId()) -join ',') -cne (@($req.runtimeId) -join ',')) { throw 'stale_element' }
+$receipt = @{verified=$true}
+# Only the already revalidated control can supply the optional visual cue.
+try {
+    $rect = $c.BoundingRectangle
+    if (!$rect.IsEmpty -and $rect.Width -gt 0 -and $rect.Height -gt 0) {
+        $receipt.point = @([int]($rect.Left + $rect.Width / 2), [int]($rect.Top + $rect.Height / 2))
+    }
+} catch { }
 if ($req.mode -eq 'focus') {
     if (!$selected.row.canFocus -or !$c.IsKeyboardFocusable) { throw 'unsupported_action' }
     $node.SetFocus()
@@ -107,7 +115,7 @@ if ($req.mode -eq 'focus') {
     if (!$selected.row.canInvoke -or !$node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$p)) { throw 'unsupported_action' }
     $p.Invoke()
     # Invoke is acknowledged, not proof of a resulting app or remote state.
-    [Console]::Write('{"verified":true}')
+    [Console]::Write(($receipt | ConvertTo-Json -Compress))
     exit 0
 } elseif ($req.mode -eq 'set-text') {
     $p = $null
@@ -124,4 +132,4 @@ if ($req.mode -eq 'focus') {
     if ([string]$p.Current.ToggleState -ine [string]$req.desired) { throw 'unconfirmed_action' }
 }
 Assert-SameRoot
-[Console]::Write('{"verified":true}')
+[Console]::Write(($receipt | ConvertTo-Json -Compress))

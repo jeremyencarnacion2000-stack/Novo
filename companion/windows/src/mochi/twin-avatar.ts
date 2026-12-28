@@ -53,6 +53,9 @@ export class TwinAvatar {
     if(enabled&&!this.controller)void this.mount();
     const show=enabled&&!!this.controller;
     if(show){
+      if(this.stage.dataset.state!==state)this.stage.dataset.state=state;
+      const sizeClass=rect.size>=44?'full':'small';
+      if(this.stage.dataset.size!==sizeClass)this.stage.dataset.size=sizeClass;
       // Stage is square and tracks the exact existing body center.
       this.stage.style.left=rect.left+'px';this.stage.style.top=rect.top+'px';
       this.stage.style.width=rect.size+'px';this.stage.style.height=rect.size+'px';

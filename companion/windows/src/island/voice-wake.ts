@@ -12,7 +12,9 @@ export function registerVoiceWake(openChat: () => void) {
 
   const enabled = () => !stopped && State.settings.voiceWakeEnabled
     && State.settings.voiceInputMode === 'local' && State.settings.chatProvider !== 'codex'
-    && !State.paused && State.mode !== 'expanded' && !State.pendingApproval
+    && !State.paused && (State.mode !== 'expanded' || ['prompt','empty','overview'].includes(State.view)) && !State.pendingApproval
+    && !State.voiceCaptureActive && !State.voiceSpeaking && !State.voiceDraftBlocked && !State.desktopChoiceOpen
+    && State.stateOverride !== 'working'
     && State.stateOverride !== 'listening' && State.stateOverride !== 'thinking'
   function sync() {
     if (!enabled()) {
@@ -41,8 +43,12 @@ export function registerVoiceWake(openChat: () => void) {
     pending = id
     const completion = Bridge.voiceWakeWait(id).then(detected => {
       if (!detected || !enabled() || pending !== id) return
-      openChat()
-      if (!stopped && !State.paused && State.mode === 'expanded' && State.view === 'prompt'
+      // The positive wait has already released the native microphone.
+      pending = null
+      pendingDone = null
+      retry = setTimeout(() => { retry = undefined; sync() }, 450)
+      if (State.mode !== 'expanded' || State.view !== 'prompt') openChat()
+      if (enabled() && State.mode === 'expanded' && State.view === 'prompt'
         && State.settings.voiceWakeEnabled && State.settings.voiceInputMode === 'local') {
         window.dispatchEvent(new Event(NOVO_WAKE_EVENT))
       }

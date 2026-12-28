@@ -1,16 +1,16 @@
 {
   "name": "Novo Twin",
   "body": {
-    "primary": {"type":"sphere","width":150,"height":158,"depth":144,"roundness":1.2},
+    "primary": {"type":"sphere","width":158,"height":144,"depth":149,"roundness":1.46},
     "nodes":[
-      {"surface":{"type":"diamond","width":76,"height":106,"depth":53,"roundness":0.78},"position":[-37,-68,-8],"rotation":[-12,0,-32],"color":"#73866b","followsHead":true},
-      {"surface":{"type":"diamond","width":82,"height":112,"depth":60,"roundness":0.84},"position":[38,-65,-17],"rotation":[18,17,32],"color":"#34644d","followsHead":true},
-      {"surface":{"type":"sphere","width":45,"height":58,"depth":58,"roundness":1},"position":[-67,32,-15],"rotation":[0,0,24],"color":"#a6b49a","followsHead":true},
-      {"surface":{"type":"sphere","width":49,"height":61,"depth":58,"roundness":1},"position":[65,30,-15],"rotation":[0,0,-24],"color":"#438469","followsHead":true},
-      {"surface":{"type":"sphere","width":52,"height":31,"depth":46,"roundness":1},"position":[-33,73,-5],"rotation":[0,0,0],"color":"#173e34","followsHead":true},
-      {"surface":{"type":"sphere","width":52,"height":31,"depth":46,"roundness":1},"position":[33,73,-5],"rotation":[0,0,0],"color":"#173e34","followsHead":true}
+      {"surface":{"type":"diamond","width":53,"height":85,"depth":51,"roundness":0.75},"position":[-27,-70,-6],"rotation":[-8,4,-55],"color":"#40ba8c","followsHead":true},
+      {"surface":{"type":"diamond","width":57,"height":111,"depth":53,"roundness":0.68},"position":[25,-83,-9],"rotation":[10,11,33],"color":"#9ce698","followsHead":true},
+      {"surface":{"type":"sphere","width":38,"height":70,"depth":49,"roundness":1},"position":[-75,18,-10],"rotation":[0,0,37],"color":"#3aaa84","followsHead":true},
+      {"surface":{"type":"sphere","width":38,"height":70,"depth":49,"roundness":1},"position":[75,18,-10],"rotation":[0,0,-37],"color":"#3aaa84","followsHead":true},
+      {"surface":{"type":"sphere","width":51,"height":30,"depth":47,"roundness":1},"position":[-33,65,4],"rotation":[0,0,-7],"color":"#e5b571","followsHead":true},
+      {"surface":{"type":"sphere","width":51,"height":30,"depth":47,"roundness":1},"position":[33,65,4],"rotation":[0,0,7],"color":"#e5b571","followsHead":true}
     ]
   },
-  "colors":{"body":"#e8e7d4","eyes":"#173e34"},
-  "face":{"eyes":{"width":0.86,"height":0.95,"gap":1.08,"shiftY":-0.08},"perspective":1.1}
+  "colors":{"body":"#fff3d5","eyes":"#092f29"},
+  "face":{"eyes":{"width":1.05,"height":1.08,"gap":1.14,"shiftY":-0.055},"perspective":1.08}
 }

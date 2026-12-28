@@ -1,23 +1,54 @@
+/* A black edge capsule shared by the folded, hover and expanded states. */
 :root {
-  --ink: #f5f6f8;
-  --ink-2: #c8c9d1;
-  --card: #141417;
-  --card-flat: #101013;
-  --tab-on: #252447;
-  --accent: #6366f1;
-  --green: #34d399;
-  --green-2: #6ee7b7;
-  --hairline: rgba(255,255,255,.09);
+  --ink:#f8fafb; --ink-2:#d7dadf; --dim-2:#b2b5bb; --dim-3:#999da5;
+  --card:#101113; --card-flat:#0e0f11; --tab-on:#303134; --accent:#239aff;
+  --green:#2ce3b0; --green-2:#72f5cb; --hairline:#ffffff14;
 }
-#island { background: #050505; }
-.novo-account {
-  color: #d7d8ff !important;
-  font: 600 12px var(--font);
-  border-radius: 50% !important;
-  border: 1px solid rgba(99,102,241,.45) !important;
+#island { background:#020203; box-shadow:0 16px 36px -20px #0009; }
+#header { padding:0 4px 6px 16px; gap:17px; }
+#header .novo-account {
+  padding:0; border:0; display:flex; align-items:center; gap:6px; cursor:pointer;
+  background:none; color:var(--ink); font:700 19px/1 var(--font); letter-spacing:-1px;
 }
-.novo-account:hover { background: #252447 !important; }
-.novo-account:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.novo-signet { display:block; width:18px; height:18px; position:relative; transform:rotate(-8deg); }
+.novo-signet::before,.novo-signet::after {
+  content:""; position:absolute; background:#42e1b2; top:5px; width:8px; height:12px;
+  border-radius:1px 9px 1px 9px;
+}
+.novo-signet::before { left:0; }
+.novo-signet::after { right:0; top:1px; height:16px; transform:scaleX(-1); background:#9bf6d8; }
+#header .tabs { padding:2px; gap:1px; background:#171719; border-radius:10px; }
+#header .tab { border-radius:8px; width:34px; color:#a6a8ac; cursor:pointer; }
+#header .tab.on { color:white; background:#373739; box-shadow:0 1px 3px #0005; }
+#header .tab:hover,.header-actions button:hover { color:white; }
+#header .header-actions { gap:6px; padding-right:9px; align-items:center; }
+#header .header-actions>button { width:26px; height:26px; border-radius:50%; background:#19191b; cursor:pointer; }
+#island button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.novo-compact:not([hidden]) {
+  display:flex; align-items:center; gap:12px; pointer-events:none; position:absolute;
+  inset:0 62px; font:600 12px var(--font); color:var(--ink); justify-content:space-between;
+}
+.novo-compact-label { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.novo-mode { display:flex; align-items:center; flex:none; gap:7px; color:var(--ink-2);
+  font:500 11px var(--font); padding:5px 10px; border-radius:18px; background:#18181a; }
+.novo-signal { height:14px; display:flex; gap:2px; align-items:center; color:var(--green); }
+.novo-signal i { width:2px; height:4px; background:currentColor; border-radius:2px; }
+.novo-signal i:nth-child(2n) { height:8px; }
+.novo-signal i:nth-child(3n) { height:11px; }
+.novo-signal i:nth-child(5) { height:14px; }
+[data-active="true"] .novo-signal i { animation:novo-pulse .62s ease-in-out infinite alternate; }
+[data-active="true"] .novo-signal i:nth-child(even){ animation-delay:-.4s; }
+[data-active="true"] .novo-signal i:nth-child(3n){ animation-delay:-.21s; }
+@keyframes novo-pulse { from { transform:scaleY(.4); } to { transform:scaleY(1.08); } }
+.novo-rest .card, .overview .card { background:linear-gradient(145deg,#212227,#101113); }
+.novo-rest .card { background:radial-gradient(150px 122px at 9% 110%,#12564588,transparent),#101113; }
+.novo-rest-body { height:100%; display:flex; gap:10px; padding:0 22px 0 116px; align-items:center; }
+.novo-rest-title { font:600 18px/1.3 var(--font); letter-spacing:-.5px; }
+.novo-rest-hint { color:var(--dim-2); font:400 12px/1.5 var(--font); margin-top:4px; }
+.novo-round { width:38px; height:38px; border-radius:50%; display:grid; place-items:center; cursor:pointer;
+  color:white; background:#128bff; border:0; }
+.novo-round.secondary { background:#292a2c; }
+.novo-round:hover { filter:brightness(1.2); }
 .novo-chat-body { min-width: 0; gap: 5px; }
 .novo-chat-account { display: flex; align-items: center; gap: 8px; min-height: 18px; }
 .novo-chat-status { color: var(--ink-2); font-size: 11px; flex: 1; min-width: 0; }
@@ -80,25 +111,44 @@
   .novo-chat-body.voice-listening .chat-bar::after { opacity: .8; transform: none; }
 }
 
-/* The Twin's two paths meet at the prompt. One stays on this PC, one continues in Novo. */
+/* The left edge carries the Twin. Primary actions occupy the right thumb zone. */
+.chat-card:has(.novo-chat-body){ border:0; background:transparent; }
+.chat-card:has(.novo-chat-body)::after { display:none; }
 .novo-chat-body {
-  --nova: #7ae5bb;
-  background: radial-gradient(ellipse 60% 110% at 0 55%, #163f3475, transparent),
-              linear-gradient(115deg, #12211c80, #0d1211a6);
+  --nova:#68efc5; padding:7px 8px 6px 90px; gap:7px;
+  background:radial-gradient(82px 104px at 7% 75%,#0d624844,transparent);
 }
-.novo-chat-body .chat-bar { background: #08151199; border: 1px solid #b6e7cd2b; }
-.novo-chat-body .chat-bar:focus-within { border-color: #88e6bc94; }
-.novo-chat-body .send-btn:not(:disabled) { background: var(--nova); color: #062019; }
-.novo-starters { display: flex; flex-wrap: wrap; gap: 6px; padding-block: 3px; }
+.novo-chat-body .chat-log:empty { padding:0; }
+.novo-chat-body .chat-log:empty:has(+.novo-welcome:not([hidden])) { display:none; }
+.novo-chat-body .chat-bar { background:#18181a; border:1px solid #ffffff0c; border-radius:23px; padding:6px 7px 6px 17px; }
+.novo-chat-body .chat-bar:focus-within { border-color:#ffffff33; }
+.novo-chat-body .send-btn { background:#303035; color:#f7f7fc; }
+.novo-chat-body .send-btn:not(:disabled) { background:#108aff; color:white; cursor:pointer; }
+.novo-chat-body .novo-voice-button { background:#313135; color:white; }
+.novo-chat-body .novo-voice-button.listening { background:#6df8c9; color:#001d12; }
+.novo-chat-body .chat-input { font-size:14px; }
+.novo-chat-body .novo-choice-trigger { color:#b6b6bd; font-weight:500; }
+.novo-chat-settings { border-radius:50%; }
+.novo-welcome { font:600 22px/1.2 var(--font); letter-spacing:-.8px; margin:auto 0 2px; color:#f7f7f9; }
+.novo-starters { display:flex; gap:6px; padding:1px 0 6px; }
 .novo-starter {
-  color: #e4f7ec; border: 1px solid #c0f4d529; background: #78d1aa0c;
-  padding: 6px 9px; border-radius: 9px; font: 550 11px var(--font); cursor: pointer;
+  display:inline-flex; align-items:center; gap:6px; height:29px;
+  color:#e9e9ec; border:0; background:#1d1d20; padding:0 12px; border-radius:18px;
+  font:500 11.5px var(--font); cursor:pointer; white-space:nowrap;
 }
-.novo-starter::before { content: '↗'; color: var(--nova); margin-right: 6px; }
-.novo-starter:hover { background: #78d1aa24; }
+.novo-starter svg { color:#54b4ff; }
+.novo-starter:nth-child(2) svg { color:#b79bff; }
+.novo-starter:nth-child(3) svg { color:#ffc061; }
+.novo-starter:nth-child(4) svg { color:var(--nova); }
+.novo-starter:hover { background:#303035; }
+.novo-chat-body:has(.novo-action-list.desktop-choice) .chat-log { display:none; }
+.novo-voice-status { color:#8dfada; font:500 12px/1.4 var(--font); }
+.novo-voice-status[data-error] { color:#ffca89; }
+.novo-voice-retry { align-self:flex-start; padding:5px 12px; font:600 11px var(--font); border:0;
+  background:#262629; border-radius:15px; cursor:pointer; color:white; }
 .novo-local-receipt {
-  position: relative; padding-left: 24px; border: 1px solid #86d9b132; border-radius: 13px;
-  background: linear-gradient(110deg, #29534252, #19252050); flex-shrink: 0;
+  position: relative; padding-left: 24px; border:1px solid #ffffff10; border-radius: 13px;
+  background:#141416; flex-shrink: 0;
 }
 .novo-local-receipt::before {
   content: ''; position: absolute; top: 12px; left: 9px; width: 7px; height: 7px;
@@ -108,8 +158,8 @@
 .novo-local-receipt:not([data-step="done"],[data-step="choose"])::before {
   background: var(--nova); animation: novo-wait 1.2s ease-in-out infinite alternate;
 }
-.novo-local-receipt .novo-action-title { color: #fff3df; font-weight: 650; }
-.novo-local-receipt .novo-action-description { color: #c2dad1; line-height: 1.4; }
+.novo-local-receipt .novo-action-title { color:var(--ink); font-weight: 650; }
+.novo-local-receipt .novo-action-description { color:var(--dim-2); line-height: 1.4; }
 .novo-local-receipt .row { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 11px; }
 .novo-local-receipt .row span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .novo-local-receipt button { border: none; padding: 4px 9px; font: 600 11px var(--font); border-radius: 8px; cursor: pointer; }
@@ -132,3 +182,51 @@
 .novo-desktop-plan { margin: 5px 0 8px; padding-inline-start: 22px; font-size: 12px; line-height: 1.5; }
 .novo-ui-control:has(input) { flex-wrap: wrap; }
 .novo-ui-control input { min-width: 0; width: 100%; border: 1px solid #6e8175; color: inherit; background: transparent; padding: 5px; border-radius: 5px; }
+.novo-review { border:1px solid #e4a74d45; background:linear-gradient(125deg,#2d2218,#161618 70%); }
+.novo-review-heading { color:#ffd293; font:600 11px var(--font); }
+.novo-review-operation { margin-top:4px; font:600 15px/1.4 var(--font); overflow-wrap:anywhere; }
+.novo-review-value { background:#0006; border-radius:9px; margin-top:6px; padding:7px; font:400 12px/1.45 var(--font);
+  white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; unicode-bidi:plaintext; }
+.novo-review .novo-action-controls { justify-content:flex-end; }
+.novo-local-receipt button { border-radius:15px; padding:6px 12px; }
+.novo-local-receipt .novo-confirm { background:#ffd08b; color:#271702; }
+.novo-local-receipt button:hover:not(:disabled) { filter:brightness(1.23); }
+.novo-local-receipt button:disabled { opacity:.55; cursor:default; }
+.novo-steps { display:flex; align-items:center; gap:5px; padding:12px 0 7px; color:#299bff; }
+.novo-step { display:grid; place-items:center; width:19px; height:19px; border-radius:50%; border:2px solid #224e7c; }
+.novo-step.done { color:#030609; background:#239bff; border-color:#239bff; }
+.novo-step.current { border:2px solid #239bff; box-shadow:0 0 12px #148aff44; }
+.novo-step.current::after { content:''; width:7px; height:7px; background:#299bff; border-radius:50%; }
+.novo-link { flex:1; height:3px; border-radius:4px; background:#224e7c; }
+.novo-link.done { background:#239bff; }
+.novo-progress-line { display:flex; gap:16px; justify-content:space-between; color:#c4c4ca; font:500 12px/1.45 var(--font); }
+.novo-progress-line span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.novo-progress-line span:last-child { flex:none; font-variant-numeric:tabular-nums; }
+.novo-capture-frame { position:relative; margin:9px auto; width:min(100%, calc(142px * var(--ratio))); aspect-ratio:var(--ratio); }
+.novo-capture-frame .novo-window-preview { display:block; width:100%; height:100%; border-radius:4px; }
+.novo-target { position:absolute; pointer-events:none; transform:translate(-5px,-5px); width:65px; height:42px;
+  background:url('../design/novo-pointer.svg') top left/contain no-repeat; filter:drop-shadow(0 1px 4px #0008); }
+.novo-pointer-tools { display:flex; gap:6px; margin:6px 0; }
+.novo-local-receipt small { display:block; margin:5px 0; font:400 11px/1.4 var(--font); color:#b2b2b9; }
+.novo-local-receipt:has(.novo-capture-frame) { padding:9px; }
+.novo-local-receipt:has(.novo-capture-frame)::before { display:none; }
+.novo-local-receipt:has(.novo-capture-frame) .novo-action-description { font-size:11px; }
+.novo-chat-body:has(.novo-action-list.desktop-choice) .novo-compact { display:none; }
+.novo-chat-body.history-open :is(.novo-welcome,.novo-action-list,.novo-mode){display:none;}
+.novo-chat-body:has(.desktop-choice) .chat-bar { margin-top:auto; }
+.novo-chat-body:has(.novo-capture) .chat-bar { display:none; }
+.novo-chat-body:has(.novo-capture) .novo-action-list { flex:1 1 auto; max-height:none; }
+.novo-local-receipt.novo-capture { display:grid; grid-template-columns:minmax(0,1fr) 185px; gap:14px; align-items:center; flex:1 0 auto; }
+.novo-capture .novo-capture-frame { width:min(100%,calc(166px * var(--ratio))); margin:0 auto; }
+.novo-capture .novo-window-preview { max-height:none; }
+.novo-capture-actions { display:flex; flex-direction:column; gap:6px; }
+.novo-pointer-tools { display:grid; grid-template-columns:1fr 1fr; gap:4px; margin:0; }
+.novo-pointer-tools button:first-child,.novo-pointer-tools button:last-child { grid-column:1/-1; }
+.novo-pointer-tools button:first-child { background:#1b4339; color:#8ff6d7; }
+.novo-capture .novo-close { background:none; color:#c5c5c9; padding:2px; }
+.novo-review { margin-top:7px; }
+.novo-chat-body:has(.novo-capture) .novo-chat-heading { min-height:24px; }
+.novo-reply-speech:disabled { display:none; }
+.novo-chat-heading .novo-chat-settings:not(.novo-reply-speech) { display:none; }
+.novo-chat-body.history-open .novo-chat-settings:not(.novo-reply-speech) { display:grid; }
+#header .header-actions button:hover { background:#303033; }
