@@ -2,10 +2,11 @@ import type {DesktopAppChoice,DesktopWindowChoice,DesktopElementSnapshot,Desktop
 import type {NovoLocalContext,NovoAuthorization} from './novo-chat';
 export type DesktopAppId=string
 export type DesktopWindowAction='focus'|'minimize'|'maximize'|'restore'
-export type ControlTarget = {kind:'invoke'|'select';label:string}|{kind:'set-text';label:string;value:string}
+export type ControlTarget = {kind:'toggle';label:string;desired:'on'|'off'}|{kind:'invoke'|'select';label:string}|{kind:'set-text';label:string;value:string}
 export type DesktopCommand={target?:ControlTarget;appId:DesktopAppId;appName?:string;action:'open'|'inspect'|'capture'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
 
 const aliases:Record<string,DesktopAppId>={
+  'configuracion':'windows-settings','settings':'windows-settings','windows settings':'windows-settings',
   'chrome':'chrome','google chrome':'chrome','edge':'edge','microsoft edge':'edge',
   'firefox':'firefox','visual studio code':'vscode','vs code':'vscode','vscode':'vscode','code':'vscode',
   'bloc de notas':'notepad','notepad':'notepad','explorador de archivos':'explorer','explorer':'explorer',
@@ -28,13 +29,17 @@ export function parseDesktopCommand(text:string):DesktopCommand|null {
   // match must still be reviewed by the user before any side effect.
   const press=input.match(/^(pulsa|presiona|haz clic en|haz click en|selecciona) (?:el botón )?(.{1,100}?) en (.{1,120})$/iu);
   const write=text.trim().replace(/^novo[,:]?\s+/i,'').match(/^escribe\s+["“]([^"“”]+)["”]\s+en\s+(.{1,100}?)\s+de\s+(.{1,120}?)\.?$/iu);
-  const match=press??write;
+  const toggle=input.match(/^(activa|desactiva) (?:(?:el|la) )?(.{1,100}?) en (.{1,120})$/iu);
+  const wifi=input.match(/^(activa|desactiva|enciende|apaga) (?:el )?wi[- ‑]?fi$/iu);
+  if(wifi)return {action:'inspect',appId:'windows-settings',appName:'Configuración',target:{
+    kind:'toggle',label:'Wi-Fi',desired:/^(activa|enciende)$/iu.test(wifi[1])?'on':'off'}};
+  const match=press??write??toggle;
   if(match){
     const name=match[3].trim(),label=match[2].trim();
     if(!name||!label||/\s+(?:y|and)\s+|[\\/:;|&<>]|--/iu.test(name+' '+label))return null;
-    const target:ControlTarget=write?{kind:'set-text',label,value:write[1]}:
+    const target:ControlTarget=toggle?{kind:'toggle',label,desired:normalize(toggle[1])==='activa'?'on':'off'}:write?{kind:'set-text',label,value:write[1]}:
       {kind:normalize(match[1])==='selecciona'?'select':'invoke',label};
-    return {appId:alias(name)??name,action:'inspect',target};
+    return {appId:alias(name)??name,action:'inspect',target,...(alias(name)==='windows-settings'?{appName:name}:{})};
   }
   for(const [prefix,action] of actions){
     const match=input.toLocaleLowerCase().match(prefix)
@@ -60,14 +65,28 @@ export function parseDesktopCommand(text:string):DesktopCommand|null {
 const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 export function resolveControl(snapshot:DesktopElementSnapshot,target:ControlTarget):DesktopElementChoice|null{
   if(snapshot.truncated)return null;
-  const matches=snapshot.controls.filter(item=>normalize(item.label)===normalize(target.label));
+  const key=(label:string)=>normalize(label).replace(/^wi[- ‑]?fi$/u,'wifi');
+  const matches=snapshot.controls.filter(item=>key(item.label)===key(target.label));
   if(matches.length!==1||!matches[0].enabled)return null;
   const item=matches[0];
+  if(target.kind==='toggle')return item.toggleState&&item.toggleState!==target.desired?item:null;
   const allowed=target.kind==='invoke'?item.canInvoke:target.kind==='select'?item.selected===false:item.canSetText;
   return allowed?item:null;
 }
+// An exact allowlist of reversible display/navigation commands. Never infer
+// harmlessness from a partial match, a generated plan or a pixel coordinate.
+export function isRoutineControl(item:DesktopElementChoice,action:'toggle'|'select'|'invoke'|'set-text',context:string){
+  if(!item.enabled||/wi[- ‑]?fi|bluetooth|vpn|network|redes|seguridad|security|permisos|privacy|privacidad|cuenta|account|settings|configuracion|pagos|payment/i.test(normalize(context)))return false;
+  const name=normalize(item.label);
+  if(action==='toggle')return item.role==='checkbox'&&!!item.toggleState&&
+    /^(?:ajuste de linea|ajustar lineas|ajustar texto|word wrap|wrap text|mostrar barra de estado|show status bar|mostrar numeros de linea|show line numbers)$/.test(name);
+  if(action==='select')return item.role==='tab'&&item.selected===false&&
+    /^(?:inicio|home|vista|view|hoy|today|semana|week|mes|month|biblioteca|library|calendario|calendar|historial|history)$/.test(name);
+  return action==='invoke'&&item.role==='button'&&item.canInvoke===true&&
+    /^(?:atras|volver|back|adelante|forward|acercar|alejar|zoom in|zoom out|ampliar vista|reducir vista|buscar|find|siguiente pagina|pagina anterior|next page|previous page|pausar|pause|silenciar|mute)$/.test(name);
+}
 export function localControlIntent(text:string){
-  return /^(?:novo[,:]?\s+)?(?:planifica(?:r)?\s*[: ].*?)?(?:pulsa |presiona |haz clic[k]? en |selecciona |escribe\s+["“])/iu.test(text.trim());
+  return /^(?:novo[,:]?\s+)?(?:planifica(?:r)?\s*[: ].*?)?(?:activa |desactiva |(?:enciende|apaga) (?:el )?wi[- ‑]?fi|pulsa |presiona |haz clic[k]? en |selecciona |escribe\s+["“])/iu.test(text.trim());
 }
 const alias=(name:string)=>Object.hasOwn(aliases,normalize(name))?aliases[normalize(name)]:undefined;
 const followUps:Record<string,DesktopWindowAction>={

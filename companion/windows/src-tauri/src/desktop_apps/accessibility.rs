@@ -79,7 +79,9 @@ impl ObservedControl {
             && (!self.can_set_text || (self.enabled && self.role == "field"))
             && (!self.can_focus || (self.enabled && self.role != "field"))
             && self.toggle_state.as_deref().is_none_or(|state| {
-                self.role == "checkbox" && self.enabled && ["on", "off"].contains(&state)
+                ["checkbox", "button"].contains(&self.role.as_str())
+                    && self.enabled
+                    && ["on", "off"].contains(&state)
             })
             && self
                 .selected
@@ -309,6 +311,22 @@ mod tests {
         assert!(grant.request("invoke").is_err());
         assert!(grant.request("select").is_err());
         assert!(r.take(&s.controls[0].id, 7).is_err());
+    }
+    #[test]
+    fn switch_buttons_preserve_the_observed_transition_and_single_use() {
+        let registry = ElementRegistry::default();
+        let mut observed = observation();
+        observed.controls[0].role = "button".into();
+        observed.controls[0].label = "Wi-Fi".into();
+        let snapshot = registry
+            .replace(observed, target(), "settings".into(), 7)
+            .unwrap();
+        let id = &snapshot.controls[0].id;
+        let grant = registry.take(id, 7).unwrap();
+        let request = grant.request("toggle").unwrap();
+        assert_eq!(request["expected"], "off");
+        assert_eq!(request["desired"], "on");
+        assert!(registry.take(id, 7).is_err());
     }
     #[test]
     fn reject_untrusted_properties_and_duplicates() {

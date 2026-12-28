@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveControl,parseDesktopPlan,parseDesktopCommand as parse, executeDesktopCommand as execute, inspectDesktopWindow } from '../src/core/desktop-command.ts';
+import { isRoutineControl,resolveControl,parseDesktopPlan,parseDesktopCommand as parse, executeDesktopCommand as execute, inspectDesktopWindow } from '../src/core/desktop-command.ts';
 import { installFakeDom } from './fakedom.mjs';
 import { internals } from './tauri.mjs';
 import {chatPromptHeight,islandSize} from '../src/core/layout.ts';
@@ -77,9 +77,7 @@ test('real prompt keeps observed labels local and only performs a control change
     assert.equal(calls.some(([cmd])=>cmd==='desktop_element_action'||cmd==='novo_chat_start'),false);
     const activate=controls.querySelector('.novo-action-approve');assert.ok(activate);
     activate.fire('click');activate.fire('click');await flush();await flush();
-    assert.equal(calls.some(([cmd])=>cmd==='desktop_element_action'),false);
-    const confirm=view.el.querySelector('.novo-confirm');assert.ok(confirm);
-    confirm.fire('click');confirm.fire('click');await flush();await flush();
+    assert.equal(view.el.querySelector('.novo-confirm'),null);
     const actions=calls.filter(([cmd])=>cmd==='desktop_element_action');
     assert.equal(actions.length,1);
     assert.equal(actions[0][1].elementId,'control-token');
@@ -165,5 +163,56 @@ test('the Novo cursor can point without clicking, and explicit click consumes th
     await flush();
     assert.deepEqual(events.map(e=>e.operation),['move','click']);
     assert.equal(view.el.querySelector('.novo-target'),null);
+  }finally{view.dispose();internals.invoke=original;}
+});
+
+test('only unambiguous navigation and presentation actions skip extra review',()=>{
+  const back={...toggle,role:'button',canInvoke:true,toggleState:null,label:'Atrás'};
+  assert.equal(isRoutineControl(back,'invoke','Editor'),true);
+  assert.equal(isRoutineControl(toggle,'toggle','Editor'),true);
+  assert.equal(isRoutineControl(back,'invoke','Configuración de red'),false);
+  for(const label of ['Enviar','Permitir','Pagar','Eliminar','Conectar','Atrás y enviar','Aceptar','Wi‑Fi']){
+    assert.equal(isRoutineControl({...back,label},'invoke','Editor'),false);
+  }
+  assert.equal(isRoutineControl({...back,role:'field'},'set-text','Editor'),false);
+  const on=parse('Activa el wifi'),off=parse('Desactiva el Wi-Fi.');
+  const wifi={...back,label:'Wi‑Fi',toggleState:'off'};
+  assert.equal(resolveControl({controls:[wifi]},on.target),wifi);
+  assert.equal(resolveControl({controls:[wifi]},off.target),null);
+  assert.equal(resolveControl({controls:[wifi,wifi]},on.target),null);
+  assert.equal(resolveControl({controls:[{...wifi,toggleState:null}]},on.target),null);
+});
+
+test('routine navigation executes once but a network switch requires a separate, scoped confirmation',async()=>{
+  State.settings={...DEFAULT_SETTINGS};State.view='prompt';State.paused=false;
+  const original=internals.invoke;const events=[];
+  internals.invoke=async(cmd,args)=>{
+    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:'demo'},capabilities:{aiChat:true,desktopControl:true,desktopRead:true}},revocationPending:false};
+    if(cmd==='novo_chat_models'||cmd==='novo_conversations')return [];
+    if(cmd==='desktop_app_catalog')return [app,{...app,id:'sys',name:'Configuración'}];
+    if(cmd==='desktop_app_windows')return [{...win,id:args.appId,appId:args.appId}];
+    if(cmd==='desktop_elements')return {controls:[args.windowId==='sys'?{...toggle,label:'Wi-Fi',id:'wifi',role:'button'}:
+      {...toggle,label:'Atrás',id:'back',role:'button',toggleState:null,canInvoke:true}],truncated:false};
+    if(cmd==='desktop_element_action'){events.push([args.elementId,args.action]);return;}
+    if(cmd==='desktop_capture_discard')return;
+    return original(cmd,args);
+  };
+  const view=buildPrompt(()=>{});
+  const submit=async text=>{
+    const input=view.el.querySelector('.chat-input');input.value=text;input.fire('input');
+    view.el.querySelector('.send-btn').fire('click');await flush();await flush();
+  };
+  try{
+    await flush();await flush();
+    await submit('Pulsa Atrás en Editor');
+    assert.deepEqual(events,[['back','invoke']]);
+    await submit('Activa el Wi-Fi');
+    assert.match(view.el.querySelector('.novo-review-operation').textContent,/Activar.*Wi-Fi.*Configuración/);
+    assert.equal(events.length,1);
+    view.el.querySelector('.novo-reject').fire('click');assert.equal(events.length,1);
+    await submit('Activa el Wi-Fi');
+    const confirm=view.el.querySelector('.novo-confirm');
+    confirm.fire('click');confirm.fire('click');await flush();
+    assert.deepEqual(events,[['back','invoke'],['wifi','toggle']]);
   }finally{view.dispose();internals.invoke=original;}
 });

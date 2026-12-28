@@ -5,6 +5,7 @@
 import "./settings.css";
 import "./account.css";
 import "../novo-auth.css";
+import "../scrollbars.css";
 import { Bridge, onEvent, type HookPreview, type HookStatus, type ShortcutsReport } from "../core/bridge";
 import { CUSTOM_SERVER_KEY, providerDef, urlExposure } from "../core/providers";
 import {

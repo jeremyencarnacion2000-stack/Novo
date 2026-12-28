@@ -20,7 +20,7 @@ import type { ViewHost } from "./views";
 import { N_, t, tl } from "../i18n/i18n";
 import { NovoChatController } from '../core/novo-chat';
 import { CompanionDictation, dictationMessage } from "../core/companion-dictation";
-import {resolveControl,localControlIntent,parseDesktopCommand,executeDesktopCommand,inspectDesktopWindow,captureDesktopWindow,canUseNovoProject,parseDesktopPlan,desktopPlanningGoal,validDesktopProposal,snapshotPixel,describeDesktopStep,executeDesktopPlan,type DesktopCommand,type DesktopWindowAction,type DesktopStep} from '../core/desktop-command';
+import {isRoutineControl,resolveControl,localControlIntent,parseDesktopCommand,executeDesktopCommand,inspectDesktopWindow,captureDesktopWindow,canUseNovoProject,parseDesktopPlan,desktopPlanningGoal,validDesktopProposal,snapshotPixel,describeDesktopStep,executeDesktopPlan,type DesktopCommand,type DesktopWindowAction,type DesktopStep} from '../core/desktop-command';
 import {NOVO_WAKE_EVENT} from '../island/voice-wake';
 import { buildCodexPrompt } from './codex-chat';
 import { buildReplySpeech } from './reply-speech';
@@ -338,6 +338,8 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   const header=h('div',{class:'novo-chat-heading'},conversations.el,connect,voiceBadge,playback.el,settingsButton);
   const chip=h('div',{class:'novo-unshared-file'});
   const log=h('div',{class:'chat-log','aria-label':tl('Mensajes de la cuenta')});
+  let followLatest=true;
+  log.addEventListener('scroll',()=>{followLatest=log.scrollHeight-log.scrollTop-log.clientHeight<24;});
   const actionPanel=h('div',{class:'novo-action-list','aria-live':'polite'});
   const error=h('div',{class:'novo-chat-error',role:'status','aria-live':'polite'});
   const voiceStatus=h('div',{class:'novo-voice-status',role:'status','aria-live':'polite',hidden:true});
@@ -387,7 +389,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     if(item){
       review={item,action:target.kind,value:target.kind==='set-text'?target.value:undefined};
     }else{
-      localExchange.response='No encontré una coincidencia única y habilitada. Revisa los controles o cancela.';
+      localExchange.response=target.kind==='toggle'?'No cambié nada. Verifica que el interruptor sea único, esté visible y necesite el cambio.':'No encontré una coincidencia única y habilitada. Revisa los controles o cancela.';
     }
     target=undefined;
   }
@@ -502,6 +504,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     error.textContent=state.error?.message??(state.phase==='loading'?'Verificando cuenta…':'');
     error.hidden=!error.textContent;syncSend();
     if(renderedConversation!==state.conversation||renderedPending!==state.pendingMessage||renderedActive!==state.activeRequestId){
+      if((renderedConversation as {id?:string}|null)?.id!==state.conversation?.id)followLatest=true;
       renderedConversation=state.conversation;renderedPending=state.pendingMessage;renderedActive=state.activeRequestId;
       clear(log);live=null;
       for(const message of state.conversation?.messages??[])if(message.role!=='system')log.append(bubble({id:0,role:message.role,content:message.content}));
@@ -646,7 +649,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
             const button=h('button',{type:'button',class:'novo-action-approve',text,'aria-label':text+' '+item.label});
             button.disabled=localBusy;button.addEventListener('click',()=>proposeChange(item,'toggle'));row.append(button);
           }
-          if(item.enabled&&item.canInvoke){
+          if(item.enabled&&item.canInvoke&&!item.toggleState){
             const button=h('button',{type:'button',class:'novo-action-approve',text:'Accionar','aria-label':'Ejecutar '+item.label});
             button.disabled=localBusy;button.addEventListener('click',()=>proposeChange(item,'invoke'));row.append(button);
           }
@@ -669,7 +672,8 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     actionPanel.classList.toggle('desktop-choice',choosing);
     if(State.desktopChoiceOpen!==choosing){State.desktopChoiceOpen=choosing;onHeightChange();}
     actionPanel.hidden=state.assistantActions.length===0&&!state.actionError&&!localExchange;
-    log.scrollTop=log.scrollHeight;
+    if(choosing&&(review||localImage)&&!actionPanel.matches?.(':focus-within'))actionPanel.scrollTop=0;
+    if(followLatest)log.scrollTop=log.scrollHeight;
     State.stateOverride=dictation?.isListening?'listening':busy?'thinking':localBusy?'working':(localWindows.length||localElements.length||localPlan||planningGoal)?'question':null;State.notify();
     syncFile();
   }
@@ -756,16 +760,25 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
         }
       }
     }catch{exchange.response=t('No pude confirmar el resultado en Windows. Revisa los permisos y la ventana; no repetí la acción.');if(currentSpeechTurn(turn)){localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;}}
-    finally{localBusy=false;localRequestId=null;if(!disposed){draw();if(currentSpeechTurn(turn))playback.readReply(speakReply);onHeightChange();}}
+    finally{localBusy=false;localRequestId=null;if(!disposed&&!applyRoutineMatch(turn)){draw();if(currentSpeechTurn(turn)&&!review)playback.readReply(speakReply);onHeightChange();}}
   }
   function canApply(){return !disposed && State.view==='prompt' && (controller.canControlDesktop||controller.canSend);}
+  function applyRoutineMatch(turn:number){
+    if(!review||!currentSpeechTurn(turn)||State.paused||State.pendingApproval||
+      !isRoutineControl(review.item,review.action,windowName))return false;
+    const pending=review;
+    review=null;
+    void applyElement(pending.item,pending.action);
+    return true;
+  }
   function proposeChange(item:DesktopElementChoice,action:Change,value?:string){
     if(localBusy||review||!canApply()||!localElements.includes(item))return;
+    if(isRoutineControl(item,action,windowName)){void applyElement(item,action);return;}
     review={item,action,value};
     draw();actionPanel.scrollTop=0;
   }
   async function applyElement(element:DesktopElementChoice,action:'focus'|'toggle'|'select'|'invoke'|'set-text',value?:string){
-    if(localBusy||State.paused||!canApply()||!localElements.includes(element)||!controller.canControlDesktop||controller.state.account?.authorization?.capabilities.desktopRead!==true)return;
+    if(localBusy||State.paused||State.pendingApproval||!canApply()||!localElements.includes(element)||!controller.canControlDesktop||controller.state.account?.authorization?.capabilities.desktopRead!==true)return;
     const turn=++speechTurn;localBusy=true;localRequestId=crypto.randomUUID();localElements=[];draw();
     try{
       await Bridge.desktopElementAction(element.id,action,localRequestId,value);
@@ -780,15 +793,15 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
       if(localWindowAction==='inspect'||localWindowAction==='capture'){
         if(controller.state.account?.authorization?.capabilities.desktopRead!==true)throw new Error('permission_required');
         const result=await (localWindowAction==='capture'?captureDesktopWindow:inspectDesktopWindow)(Bridge,window,localRequestId,()=>currentSpeechTurn(turn));
-        if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:result.response};localWindows=[];windowName=window.title||windowName;showControls(result.elements);localImage=result.image??null;}
+        if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:result.response};localWindows=[];windowName=window.title?windowName+' · '+window.title:windowName;showControls(result.elements);localImage=result.image??null;}
         return;
       }
       await Bridge.desktopWindowAction(window.id,localWindowAction,localRequestId??undefined);if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:t('Listo. Windows confirmó el cambio de ventana.')};localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;}}
     catch{if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:t('Windows no permitió cambiar esta ventana. No se aplicaron más acciones.')};localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;}}
-    finally{localBusy=false;localRequestId=null;if(!disposed){draw();if(currentSpeechTurn(turn))playback.readReply(speakLocalResult);onHeightChange();}}
+    finally{localBusy=false;localRequestId=null;if(!disposed&&!applyRoutineMatch(turn)){draw();if(currentSpeechTurn(turn)&&!review)playback.readReply(speakLocalResult);onHeightChange();}}
   }
   async function submit(){if(dictation?.isListening){dictation.stop();return;}if(!input.value.trim()||!canSubmit()||localBusy)return;const text=input.value;
-    const turn=++speechTurn;playback.stop();
+    const turn=++speechTurn;playback.stop();followLatest=true;
     review=null;target=undefined;retryVoice.hidden=true;voiceStatus.hidden=true;
     const plan=parseDesktopPlan(text);
     if(plan&&controller.canControlDesktop){
