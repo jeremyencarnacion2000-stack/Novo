@@ -1,3 +1,4 @@
+import { quickCommand, type QuickHandler } from '../core/quick-command';
 import { stepTrack,signalBars } from './activity';
 // Chat view — DOM port of PromptView / ChatBubble / TypingDotsView /
 // ModelPickerView from IslandViewContent.swift.
@@ -295,7 +296,7 @@ function buildPicker(onChange: () => void): Picker {
 
 // ── View ──────────────────────────────────────────────────────────────────────
 
-export function buildPrompt(onHeightChange: () => void): ViewHost {
+export function buildPrompt(onHeightChange: () => void, quick?:QuickHandler): ViewHost {
   const el = h('div', { class: 'view' });
   let child: ViewHost | null = null;
   let backend = '';
@@ -309,7 +310,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       child = null;
       previous?.dispose?.();
       State.chatHistory = [];
-      child = wanted === 'codex' ? buildCodexPrompt(onHeightChange) : buildAccountPrompt(onHeightChange);
+      child = wanted === 'codex' ? buildCodexPrompt(onHeightChange) : buildAccountPrompt(onHeightChange,quick);
       child.el.classList.remove('view');
       child.el.style.height = '100%';
       clear(el);
@@ -328,7 +329,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
 }
 
 /** The signed-in Novo account and server history remain independent of local plan chat. */
-function buildAccountPrompt(onHeightChange: () => void): ViewHost {
+function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): ViewHost {
   let dictation: CompanionDictation | null = null;
   const playback=buildReplySpeech(()=>dictation?.cancel());
   const conversations=buildChoiceMenu('novo-conversations',t('Conversación de Novo'),value=>{++speechTurn;playback.stop();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;void controller.selectConversation(value);},open=>{body.classList.toggle('history-open',open);});
@@ -348,7 +349,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   const input=h('input',{class:'chat-input',type:'text',maxlength:12000,'aria-label':tl('Mensaje para Novo'),placeholder:tl('Habla con Novo…')});
   const send=h('button',{class:'send-btn','aria-label':tl('Enviar mensaje')},svg(ICONS.arrowUp,11));
   const voiceButton=h("button",{type:"button",class:"novo-voice-button","aria-label":tl(VOICE_LABELS.start),title:tl(VOICE_LABELS.start)},svg(ICONS.mic,14,{stroke:1.8}));
-  const cancel=h('button',{class:'novo-chat-link',text:tl('Cancelar respuesta'),onclick:()=>{cancelDesktop();void controller.cancel();}});
+  const cancel=h('button',{class:'novo-chat-link',text:tl('Cancelar respuesta'),onclick:()=>{if(localBusy&&!localRequestId){++speechTurn;localExchange=null;}cancelDesktop();void controller.cancel();}});
   const bar=h('div',{class:'chat-bar'},input,cancel,voiceButton,send);
   const welcome=h('div',{class:'novo-welcome',hidden:true});
   const shortcuts=h('div',{class:'novo-starters',hidden:true});
@@ -380,7 +381,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   let review:Review|null=null;
   let target:DesktopCommand['target'];
   let windowName='';
-  let voiceDraft=false;let speakLocalResult=false;
+  let handsFree=false;let voiceDraft=false;let speakLocalResult=false;
   function showControls(snapshot?:DesktopElementSnapshot){
     localElements=snapshot?.controls??[];
     review=null;
@@ -414,7 +415,9 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     void Bridge.desktopActionCancel(localRequestId).catch(()=>{});
   }
   function canSubmit(){
-    return controller.canSend || (controller.canControlDesktop && !!(parseDesktopCommand(input.value||'')||parseDesktopPlan(input.value||'')||desktopPlanningGoal(input.value||'')));
+    const local=quick && !State.paused && controller.state.phase==='idle' && !controller.state.account?.revocationPending &&
+      controller.state.account?.state==='connected' && quickCommand(input.value||'');
+    return !!local || controller.canSend || (controller.canControlDesktop && !!(parseDesktopCommand(input.value||'')||parseDesktopPlan(input.value||'')||desktopPlanningGoal(input.value||'')));
   }
   function syncBadge(){
     const mode=State.paused?'Pausado':State.voiceSpeaking?'Hablando':State.voiceCaptureActive?
@@ -441,7 +444,16 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   const currentSpeechTurn=(turn:number)=>!disposed&&turn===speechTurn&&State.view==='prompt';
   let stopSettings:(()=>void)|null=null;
   dictation=new CompanionDictation({
-    transcript(text,recognized){input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();},
+    transcript(text,recognized,source){
+      const auto=handsFree && source==='wake' && recognized && !input.value && !disposed
+        && State.mode==='expanded' && State.view==='prompt' && !State.paused && !State.pendingApproval
+        && !State.desktopChoiceOpen && !State.voiceSpeaking && !localBusy && !State.voiceDraftBlocked
+        && State.settings.voiceWakeEnabled && State.settings.voiceInputMode==='local';
+      handsFree=false;
+      input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();
+      // Use the same command parser, permissions and review UI as an explicit Send.
+      if(auto && canSubmit()) void submit();
+    },
     preparing(){
       State.voiceCaptureActive=true;welcome.hidden=true;shortcuts.hidden=true;
       voiceStatus.textContent=t('Preparando el micrófono…');voiceStatus.hidden=false;delete voiceStatus.dataset.error;
@@ -458,7 +470,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
       voiceButton.classList.toggle('listening',active);
       voiceButton.setAttribute("aria-label",t(active?VOICE_LABELS.stop:VOICE_LABELS.start));
       voiceButton.replaceChildren(svg(active?ICONS.stop:ICONS.mic,active?11:14,{stroke:1.8}));
-      voiceStatus.textContent=active?t("Listening… press the microphone button again to stop"):"";
+      voiceStatus.textContent=active&&handsFree?'Te escucho · Se enviará al terminar de hablar':active?t("Listening… press the microphone button again to stop"):"";
       voiceStatus.hidden=!active&&!voiceStatus.dataset.error;
       if(active)delete voiceStatus.dataset.error;
       if(active)welcome.hidden=true;
@@ -471,6 +483,9 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
     },
     processing(){voiceStatus.textContent=t("Transcribing on this PC…");voiceStatus.hidden=false;State.stateOverride='thinking';State.notify();onHeightChange();},
     error(kind){
+      if(handsFree && speechAccount && !State.paused && ['uncertain','no-speech'].includes(kind))
+        playback.repeatPrompt();
+      handsFree=false;
       retryVoice.hidden=!['uncertain','no-speech','failed','busy'].includes(kind);
       voiceStatus.textContent=dictationMessage(kind);voiceStatus.hidden=false;welcome.hidden=true;shortcuts.hidden=true;voiceStatus.dataset.error='true';onHeightChange();
     },
@@ -803,6 +818,20 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   async function submit(){if(dictation?.isListening){dictation.stop();return;}if(!input.value.trim()||!canSubmit()||localBusy)return;const text=input.value;
     const turn=++speechTurn;playback.stop();followLatest=true;
     review=null;target=undefined;retryVoice.hidden=true;voiceStatus.hidden=true;
+    const instant=quickCommand(text);
+    if(quick && instant){
+      if(State.paused || !speechAccount || controller.state.account?.revocationPending || controller.state.activeRequestId || State.pendingApproval)return;
+      const speak=voiceDraft;voiceDraft=false;input.value='';
+      localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;
+      localExchange={request:text,response:'Consultando…'};localBusy=true;draw();
+      const valid=()=>currentSpeechTurn(turn)&&State.mode==='expanded'&&!State.paused&&!State.pendingApproval;
+      try{
+        const response=await quick(instant,speechAccount,valid);
+        if(valid())localExchange={request:text,response};
+      }catch{if(valid())localExchange={request:text,response:'No pude comprobar el resultado. Revisa la isla.'};}
+      finally{localBusy=false;if(!disposed){draw();if(valid())playback.readReply(speak);onHeightChange();}}
+      return;
+    }
     const plan=parseDesktopPlan(text);
     if(plan&&controller.canControlDesktop){
       localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=plan;voiceDraft=false;input.value='';
@@ -840,9 +869,10 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
       return;
     }
     voiceStatus.hidden=true;delete voiceStatus.dataset.error;
-    dictation?.start(input.value,source);
+    handsFree=source==='wake' && !input.value;
+    if(!dictation?.start(input.value,source))handsFree=false;
   }
-  voiceButton.addEventListener('click', () => startVoiceDraft());
+  voiceButton.addEventListener('click', () => { handsFree=false; startVoiceDraft(); });
   const onWake = () => {
     if (!disposed && State.view === 'prompt' && !State.pendingApproval && !State.paused && !State.voiceSpeaking && !State.desktopChoiceOpen && !controller.state.activeRequestId && !localBusy && !dictation?.isListening) {
       startVoiceDraft('wake');
@@ -850,7 +880,7 @@ function buildAccountPrompt(onHeightChange: () => void): ViewHost {
   };
   window.addEventListener(NOVO_WAKE_EVENT, onWake);
   conversations.el.addEventListener('click',()=>{playback.stop();dictation?.cancel();});
-  input.addEventListener('input',()=>{if(!dictation?.isListening){voiceStatus.hidden=true;retryVoice.hidden=true;}syncSend();});
+  input.addEventListener('input',()=>{handsFree=false;if(!dictation?.isListening){voiceStatus.hidden=true;retryVoice.hidden=true;}syncSend();});
   input.addEventListener('keydown',event=>{const key=(event as KeyboardEvent).key;if(key==='Escape'&&dictation?.isListening){event.preventDefault();dictation.cancel();voiceStatus.hidden=true;delete voiceStatus.dataset.error;}else if(key==='Enter'){event.preventDefault();void submit();}event.stopPropagation();});
   function onEscape(event:KeyboardEvent){
     if(event.key==='Escape'&&!localBusy&&State.desktopChoiceOpen&&!disposed&&State.view==='prompt'){

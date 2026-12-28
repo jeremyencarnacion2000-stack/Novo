@@ -1,0 +1,101 @@
+.nf {
+  --faint:#aaaab6;
+  font:500 12px/1.25 var(--font);
+  font-variant-numeric:tabular-nums;
+  color:var(--faint);
+  padding:3px 8px 4px;
+}
+.nf button,.nf input {font:inherit; color:inherit; cursor:pointer; border:0; padding:0; background:transparent}
+.nf button:disabled {opacity:.46;cursor:default}
+.nf button:not(:disabled):hover {color:white;filter:brightness(1.2)}
+.nf button:active:not(:disabled) {transform:scale(.97)}
+.nf button,.nf-line,.nf-controls,.nf-bar,.nf-tabs,.nf-add,.nf-now,.nf-length,.nf-legend,.nf-pill>span,.nf-new>span {
+  display:flex;align-items:center;justify-content:center;gap:6px;min-width:0
+}
+.nf .nf-line {justify-content:space-between;width:100%}
+.nf span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nf .nf-strong {color:#fafafd;font-weight:630;letter-spacing:-.2px}
+.nf-glance {display:flex;align-items:center;gap:19px;padding:0 14px 5px}
+.nf .nf-open {flex:1;text-align:left}
+.nf-summary {display:grid;grid-template-columns:minmax(0,1fr);gap:5px;width:100%}
+.nf-summary .nf-strong {font-size:17px}
+.nf-tag {display:flex;gap:6px;align-items:center;font-size:11px;color:#d7d6e2}
+.nf-tag:after {content:"";width:6px;height:6px;border-radius:50%;background:#4ce9aa;box-shadow:0 0 7px #4ce9aa66}
+.nf progress {appearance:none;display:block;width:100%;height:4px;border:0;border-radius:10px;overflow:hidden}
+.nf progress::-webkit-progress-bar {background:#37373d}
+.nf progress::-webkit-progress-value {background:#fff;border-radius:10px}
+.nf-time,.nf-next,.nf-date {font-size:11px}
+.nf-time {flex-shrink:0}
+.nf-next {max-width:59%}
+.nf-ring {display:grid;place-items:center;width:55px;height:55px;border-radius:50%;background:conic-gradient(#fff var(--arc,360deg),#ffffff2a 0);flex:none}
+.nf-min {display:grid;place-items:center;width:calc(100% - 7px);height:calc(100% - 7px);border-radius:50%;background:#050507;color:white;font-size:17px;font-weight:650}
+.nf .nf-round,.nf .nf-pill,.nf .nf-tune,.nf .nf-refresh {background:#222226;border-radius:24px;min-height:28px;padding:0 12px;color:white}
+.nf .nf-round,.nf .nf-refresh {height:32px;width:32px;padding:0;flex:none}
+.nf .nf-refresh {width:26px;height:26px;color:#ccc}
+.nf .nf-primary {background:#1086f9}
+.nf .nf-controls {gap:8px}
+.nf-glance .nf-round,.nf-media .nf-round {width:38px;height:38px}
+.nf-focus {display:flex;flex-direction:column;gap:11px}
+.nf-bar {gap:10px;justify-content:start;flex:none}
+.nf-tabs,.nf-length {background:#19191c;padding:3px;border-radius:10px;gap:1px;flex:none}
+.nf-tabs button,.nf-length button {font-size:11px;padding:5px 11px;border-radius:7px}
+.nf button.chosen {background:#37373e;color:white}
+.nf .nf-tune {max-width:174px;margin-left:auto;padding:0 9px 0 6px;background:#171719}
+.nf-now {gap:7px;font-size:11px}
+.nf-now .novo-signal {color:#ff789d;flex:none;max-width:20px}
+.nf-now i:first-child:not(.novo-signal i),.nf-art {flex:none;background:radial-gradient(ellipse at 25% 20%,#ffcc77,transparent 48%),linear-gradient(140deg,#e32b54,#a84dad 54%,#323cdd)}
+.nf-now>i {width:17px;height:17px;border-radius:50%}
+.nf-power {flex:none;font-size:11px;color:#96f3c7}
+.nf-power.low,.nf button.nf-alert {color:#ffac8b}
+.nf-panel {flex:1;min-height:0;display:flex;gap:20px}
+.nf-card,.nf-right,.nf-track,.nf-history {display:flex;flex-direction:column;min-width:0}
+.nf-card {
+  width:224px;border-radius:18px;padding:14px 15px;background:
+  radial-gradient(ellipse at 83% 0%,#564b8388,transparent 60%),linear-gradient(135deg,#25252f,#17171b 76%);
+  box-shadow:inset 0 0 0 1px #ffffff0a;align-items:start;gap:5px
+}
+.nf-card .nf-ring {width:49px;height:49px;margin-bottom:4px}
+.nf-card .nf-min {background:#292935}
+.nf-card .nf-strong {display:-webkit-box;white-space:normal;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2;font-size:15px}
+.nf-card .nf-controls {margin-top:auto}
+.nf .nf-card .nf-pill {font-size:11px;background:#38383f;padding:0 11px}
+.nf .nf-card .nf-primary {background:#0c84fa}
+.nf-length {background:#0003}
+.nf-length button {padding:4px 6px}
+.nf-right {flex:1;padding:5px 4px 2px 0;gap:6px}
+.nf-right>.nf-line {font-size:11px;flex:none}
+.nf-right>.nf-line .nf-strong {font-size:12px}
+.nf-list {overflow-y:auto;overflow-x:hidden;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:#444449 transparent}
+.nf .nf-row {width:100%;height:32px;padding:0 6px 0 2px;border-radius:8px;text-align:left}
+.nf .nf-row:hover {background:#19191d}
+.nf-row .nf-line {gap:10px;justify-content:start}
+.nf-title {color:#f4f4fa;flex:1}
+.nf-dot {width:13px;height:13px;flex:none;border:1.6px solid #a894ff;border-radius:50%}
+.nf-dot.high {border-color:#ff795c}
+.nf-dot.low {border-color:#39bbff}
+.nf-row:nth-child(even) .nf-dot.medium {border-color:#f9b940}
+.nf .nf-new {justify-content:start;height:28px;flex:none}
+.nf-new svg {background:#27272a;border-radius:50%;color:white;padding:2px;width:17px;height:17px}
+.nf-add .nf-draft {flex:1;min-width:0;background:#1b1b20;padding:7px 10px;border-radius:12px;cursor:text;color:#fff}
+.nf .nf-empty {flex:1;display:flex;flex-wrap:wrap;gap:10px;text-align:center;white-space:normal;align-items:center;justify-content:center;align-content:center;padding:12px;height:100%}
+.nf-history {flex:1;padding:5px 12px 13px;justify-content:space-between;border-radius:14px;background:linear-gradient(0deg,#08473599,transparent 35%)}
+.nf-history .nf-strong {font-size:14px}
+.nf-grid {display:grid;grid-template-columns:repeat(13,1fr);grid-template-rows:14px repeat(7,10px);gap:3px;font-size:10px}
+.nf-grid.nf-year {grid-template-columns:repeat(52,1fr);gap:3px 2px}
+.nf .nf-grid span {overflow:visible}
+.nf-grid i,.nf-legend i {border-radius:2px;background:#202227}
+.nf-legend {gap:3px}
+.nf-legend i {width:9px;height:9px}
+.nf i.nf-level-1 {background:#145b43}
+.nf i.nf-level-2 {background:#138659}
+.nf i.nf-level-3 {background:#22bf80}
+.nf i.nf-level-4 {background:#64f9ad}
+.nf-media {display:flex;gap:25px;align-items:center;padding:12px 28px;border-radius:18px;flex:1;min-width:0;background:radial-gradient(ellipse at 0% 100%,#522148,transparent 80%),#15141a}
+.nf-art {display:grid;place-items:center;color:#fffc;width:125px;height:125px;border-radius:20px;font-size:54px;box-shadow:0 14px 24px #0005}
+.nf-track {flex:1;gap:8px}
+.nf-track .nf-strong {font-size:18px}
+.nf-track .nf-line {margin:7px 0;font-size:11px}
+.nf-track progress {flex:1}
+.nf-media .nf-round {background:transparent}
+.nf-media .nf-primary {background:white;color:black}
+.nf-media .nf-primary:hover:not(:disabled) {color:#54545a}

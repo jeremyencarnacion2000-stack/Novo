@@ -1,3 +1,4 @@
+import type {Agenda, Change, SystemStatus, Transport} from "./agenda";
 // Thin wrapper over the Tauri commands/events. Every call is a no-op when the
 // page is opened in a plain browser, so the island can be iterated on with
 // `npm run dev` alone.
@@ -118,6 +119,10 @@ export const Bridge = {
   desktopElements: (windowId:string,requestId:string) => callOrThrow<DesktopElementSnapshot>('desktop_elements',{windowId,requestId}),
   desktopElementAction: (elementId:string,action:'focus'|'toggle'|'select'|'invoke'|'set-text',requestId:string,text?:string) => callOrThrow<void>('desktop_element_action',{elementId,action,requestId,text:text??null}),
   desktopWindowAction: (windowId:string,action:'focus'|'minimize'|'maximize'|'restore',requestId?:string) => callOrThrow<void>('desktop_window_action',{windowId,action,requestId:requestId??null}),
+  novoAgenda: () => novoCall<Agenda>("novo_agenda"),
+  changeAgenda: (input:Change) => novoCall<{id:string}>("novo_agenda_change",{input}),
+  islandStatus: () => callOrThrow<SystemStatus>("island_status"),
+  mediaControl: (source:string,action:Transport) => callOrThrow<boolean>("media_control",{source,action}),
   novoChatModels: () => novoCall<NovoChatModel[]>('novo_chat_models'),
   projectWorkRuntimes: () => novoCall<import('./project-work').ProjectWorkRuntime[]>('project_work_runtimes'),
   projectWorkArtifacts: () => callOrThrow<LocalProjectArtifact[]>('project_work_artifacts'),

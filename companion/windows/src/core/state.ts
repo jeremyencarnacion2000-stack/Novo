@@ -228,6 +228,8 @@ class AppState {
   paused = false;
   voiceSpeaking = false;
   voiceDraftBlocked = false;
+  editingAgenda = false;
+  focusCountdown = '';
   voiceCaptureActive = false;
 
   uploadProgress = 0;

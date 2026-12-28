@@ -5,6 +5,8 @@
 export type IslandMode = "hidden" | "compact" | "expanded";
 
 export type IslandViewName =
+  | "focus"
+  | "glance"
   | "overview"
   | "empty"
   | "approval"
@@ -70,6 +72,8 @@ export const WAKE_STRIP_W = 240;
 export const WAKE_STRIP_H = 6;
 
 export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
+  focus: { height: 300, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
+  glance: { height: 132, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
   overview: { height: 160, botX: 68, botY: null, botDiameter: 58, agentMode: "pills" },
   empty: { height: 160, botX: 70, botY: null, botDiameter: 62, agentMode: "none" },
   approval: { height: 160, botX: 62, botY: null, botDiameter: 56, agentMode: "column" },
@@ -149,6 +153,7 @@ export function botPosition(
       return { cx: 40, cy: 16, diameter: 20, opacity: 1 };
     case "expanded": {
       const layout = VIEW_LAYOUTS[view];
+      if (!layout.botDiameter) return { cx: 40, cy: 16, diameter: 0, opacity: 0 };
       if (view === "uploading") {
         return {
           cx: 36 + uploadProgress * 526,

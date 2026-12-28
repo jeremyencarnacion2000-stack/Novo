@@ -1,8 +1,8 @@
 # Novo Companion para Windows
 
-Versión preparada: **0.2.15**.
+Versión de Windows **0.2.21**.
 
-[Descargar el instalador](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15-setup.exe) · [Alternativa MSI](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15.msi)
+[Instalador anterior de la versión 0.2.15](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15-setup.exe) · [Alternativa MSI](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15.msi)
 
 ## Novedades de 0.2.15
 
@@ -64,11 +64,15 @@ La rama de integración reúne las mejoras pendientes de voz y control con el No
 
 La identidad y el mapa de repositorios se documentan en [Novo Desktop Integration](../../docs/architecture/NOVO_DESKTOP_INTEGRATION.md). El renderizador MIT de Avatar Lab usa ahora el personaje propio de Novo en la isla y el escritorio. Las animaciones especiales de vestuario, carga de archivos y el Canvas de respaldo se conservan. La galería `/design/twin-avatar.html` también permite revisar sus estados sin acceso a cuenta ni dispositivos.
 
-### Prueba de Novo Companion 0.2.20
+### Prueba de Novo Companion 0.2.21
+
+- Pasa el puntero sobre la isla compacta y abre el resumen de foco. El botón de temporizador también abre la agenda. Elige una tarea o inicia un bloque libre. Pausa o reanuda el bloque. Agotar el tiempo nunca marca la tarea como hecha.
+- Hoy incluye tareas atrasadas y en curso. 7 días llega hasta el sexto día siguiente. Foco incluye las tareas sin fecha. Se muestran hasta 250 pendientes. Añadir y marcar Hecha actualizan la cuenta conectada. El reloj queda en el equipo.
+- Actividad muestra hasta 1000 tareas hechas, por fecha de última actualización en 91 días. Ver GitHub usa las contribuciones reales si está conectado. La batería y los controles de reproducción dependen de lo que Windows exponga localmente.
 
 En la laptop de destino instala el paquete Windows correspondiente al commit de la versión, conecta tu cuenta y habilita lectura/control únicamente en las apps que quieras usar.
 
-- En Configuración → Asistente, elige dictado local en español y activa «Novo». Di «Novo», espera el tono y dicta. El indicador confirma cuándo se abrió el micrófono. La voz deja un borrador que debes revisar y enviar. Si falla, vuelve a decir «Novo» sin cerrar el chat. La escucha se suspende al escribir, durante una respuesta hablada o mientras hay una decisión pendiente.
+- En Configuración → Asistente, elige dictado local en español y activa «Novo». Di «Novo», espera el tono y dicta. El indicador confirma cuándo se abrió el micrófono. Con la cuenta conectada, una frase reconocida se envía al terminar de hablar y se lee la respuesta en voz alta. El botón del micrófono conserva el dictado manual y permite editar antes de enviar. Si falla, vuelve a decir «Novo» sin cerrar el chat. La escucha se suspende al escribir, durante una respuesta hablada o mientras hay una decisión pendiente.
 - «Abre Bloc de notas y maximízalo».
 - «Pulsa Guardar en Editor», «Selecciona Inicio en Editor» y «Escribe "Hola" en Asunto de Editor» requieren una aplicación autorizada con esos nombres accesibles. Solo un destino inequívoco se propone directamente. Los controles reconocidos de navegación y visualización, como Atrás o Ajustar texto, se aplican directamente. Para cambios delicados o controles de efecto incierto, verifica la acción y confirma una vez. Cancelar o pulsar Esc descarta la propuesta.
 - «Inspecciona Bloc de notas»: los controles compatibles de UI Automation permiten enfocar, seleccionar, alternar, activar y reemplazar texto no protegido. No se envían teclas globales ni se leen contraseñas.
@@ -88,3 +92,7 @@ Para compartir contexto de Codex, confía sus hooks desde Codex con `/hooks` y e
 ## Licencias
 
 Derivado de [Coucou](https://github.com/Louis-CFM/coucou), revisión `a7bd575e90253673e7e08370a78f1261eb53ac2f`, bajo licencia MIT. Se conserva el nombre del relé `coucou-hook.exe` por compatibilidad. Consulta `THIRD-PARTY-LICENSE.txt` para los avisos completos y la licencia de Manrope.
+
+#### Órdenes rápidas en el chat de Cuenta Novo
+
+Con una cuenta conectada puedes decir «Novo», esperar la señal y preguntar «¿Qué tengo hoy?», «¿Qué sigue en mi agenda?» o «¿Cuánta batería queda?». Prueba «Inicia un bloque de foco de 25 minutos», «Pausa el foco», «Reanuda el foco», «Pausa la música» y «Siguiente canción». Las frases reconocidas usan el mismo reloj de la isla y el reproductor activo de Windows. Las consultas de agenda leen las tareas de la cuenta. Estas órdenes no necesitan generar una respuesta con un modelo.
