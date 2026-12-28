@@ -192,7 +192,9 @@
 .novo-local-receipt .novo-confirm { background:#ffd08b; color:#271702; }
 .novo-local-receipt button:hover:not(:disabled) { filter:brightness(1.23); }
 .novo-local-receipt button:disabled { opacity:.55; cursor:default; }
-.novo-steps { display:flex; align-items:center; gap:5px; padding:12px 0 7px; color:#299bff; }
+.novo-chat-body:has(.novo-progress) .chat-log:empty { display:none; }
+.novo-chat-body:has(.novo-progress) .chat-bar { margin-top:auto; }
+.novo-steps { display:flex; align-items:center; gap:5px; padding:8px 0 5px; color:#299bff; }
 .novo-step { display:grid; place-items:center; width:19px; height:19px; border-radius:50%; border:2px solid #224e7c; }
 .novo-step.done { color:#030609; background:#239bff; border-color:#239bff; }
 .novo-step.current { border:2px solid #239bff; box-shadow:0 0 12px #148aff44; }
