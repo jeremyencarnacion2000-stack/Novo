@@ -1,0 +1,31 @@
+/* Preserve native wheel, touchpad and keyboard scrolling. WebView2 only
+   paints the thumb over overflowing content. Keep OS defaults in high contrast. */
+@media (forced-colors: none) {
+  :is(.novo-chat-body .chat-log,.novo-chat-body .novo-action-list,.novo-choice-list,
+      .novo-ui-controls,.novo-review-value,.novo-chat-body .md-pre) {
+    scrollbar-width:auto;
+    scrollbar-color:auto;
+    overscroll-behavior:contain;
+  }
+  ::-webkit-scrollbar { width:7px; height:7px; }
+  ::-webkit-scrollbar-track,::-webkit-scrollbar-corner { background:transparent; }
+  ::-webkit-scrollbar-button { display:none; }
+  ::-webkit-scrollbar-thumb {
+    min-height:26px;
+    border:2px solid transparent;
+    border-radius:10px;
+    background:rgba(198,211,218,.38);
+    background-clip:padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color:rgba(213,230,236,.68); border-width:1px; }
+  ::-webkit-scrollbar-thumb:active { background-color:#78dfc0; }
+}
+.novo-chat-body :is(.novo-action-list,.chat-log,.novo-choice-list) { overflow-x:hidden; min-width:0; }
+.novo-chat-body .novo-action-list { min-height:0; }
+.novo-action-card { min-width:0; flex-shrink:0; overflow-wrap:anywhere; }
+.novo-chat-body .chat-row { flex-shrink:0; min-width:0; }
+.novo-chat-body .reply { min-width:0; overflow-wrap:anywhere; }
+.novo-choice-list .novo-choice-option { overflow-wrap:anywhere; }
+.novo-chat-body .chat-bar,.novo-chat-body .novo-chat-heading { flex-shrink:0; }
+.novo-chat-body .novo-action-list:has(.novo-review) { margin-block:auto; }
+.novo-chat-body:has(.novo-review) .chat-bar { margin-top:0; }

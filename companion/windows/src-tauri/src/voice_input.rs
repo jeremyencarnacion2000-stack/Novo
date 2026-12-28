@@ -93,48 +93,54 @@ fn transcript(bytes: &[u8]) -> Result<String, String> {
     }
     Ok(text.trim().to_string())
 }
-// The hint is reserved for a rejected, short Spanish utterance. It never bypasses
-// the normal confidence check or changes how an accepted transcript is handled.
-fn retry_codex_hint(language: &str, samples: usize, error: Option<&str>) -> bool {
-    language == "es"
-        && (1..=16_000 * 5).contains(&samples)
-        && error == Some("speech_uncertain")
-}
-
-fn exact_codex_draft(text: &str) -> bool {
-    let text = text.trim().trim_end_matches(['.', '!', '?']).trim_end();
-    text.eq_ignore_ascii_case("abre codex")
-}
-
-#[cfg(test)]
-#[test]
-fn codex_hint_requires_rejected_short_spanish_and_exact_draft() {
-    assert!(retry_codex_hint("es", 16_000 * 5, Some("speech_uncertain")));
-    assert!(!retry_codex_hint("es", 16_000 * 5 + 1, Some("speech_uncertain")));
-    assert!(!retry_codex_hint("es", 0, Some("speech_uncertain")));
-    assert!(!retry_codex_hint("en", 16_000, Some("speech_uncertain")));
-    assert!(!retry_codex_hint("es", 16_000, Some("no_speech")));
-    assert!(!retry_codex_hint("es", 16_000, None));
-    assert!(exact_codex_draft("Abre Codex."));
-    assert!(!exact_codex_draft("No abras Codex."));
-    assert!(!exact_codex_draft("Abre Codex y borra el proyecto."));
-}
-
-
 fn memory_ready(available: u64) -> bool {
     available >= MEMORY_FLOOR + MODEL_BUDGET
 }
 
+// 100 ms frames at 16 kHz. Estimate the quiet end of the distribution
+// instead of interpreting a constant fan or a quiet microphone as speech.
+fn rms(samples: &[i16]) -> f64 {
+    (samples.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>() / samples.len().max(1) as f64)
+        .sqrt()
+}
+
 #[derive(Default)]
 struct SignalGate {
+    recent: std::collections::VecDeque<(f64, usize)>,
     voiced: usize,
     quiet: usize,
+    floor: Option<f64>,
 }
 impl SignalGate {
     fn push(&mut self, samples: &[i16]) -> bool {
-        let energy =
-            samples.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / samples.len().max(1) as f64;
-        if energy.sqrt() >= 327.0 {
+        if samples.is_empty() {
+            return false;
+        }
+        let level = rms(samples);
+        self.recent.push_back((level, samples.len()));
+        if self.recent.len() > 30 {
+            self.recent.pop_front();
+        }
+        let mut levels: Vec<_> = self.recent.iter().map(|p| p.0).collect();
+        levels.sort_by(f64::total_cmp);
+        // Retain the ambient floor during continuous speech.
+        let low = levels[(levels.len() - 1) / 5];
+        let floor = self.floor.map_or(low, |old| old.min(low));
+        self.floor = Some(floor);
+        let threshold = (floor * 1.8).max(110.);
+        if !self.has_speech() {
+            // Count early speech retroactively when the first pause arrives.
+            self.voiced = 0;
+            self.quiet = 0;
+            for &(energy, count) in &self.recent {
+                if energy >= threshold {
+                    self.voiced += count;
+                    self.quiet = 0;
+                } else {
+                    self.quiet += count;
+                }
+            }
+        } else if level >= threshold {
             self.voiced += samples.len();
             self.quiet = 0;
         } else {
@@ -145,6 +151,87 @@ impl SignalGate {
     fn has_speech(&self) -> bool {
         self.voiced >= 4800
     }
+}
+
+// A single unprompted retry for short rejected clips. Remove low-frequency
+// rumble, reduce stationary background in pauses, and boost quiet speech.
+// No gain for silence, no clipping, and no change to transcript thresholds.
+fn recovery_audio(samples: &[i16]) -> Option<Vec<i16>> {
+    if !(4800..=16000 * 10).contains(&samples.len()) {
+        return None;
+    }
+    let (mut previous, mut filtered) = (0., 0.);
+    let mut peak: f64 = 0.;
+    let mut pcm: Vec<f64> = samples
+        .iter()
+        .map(|&sample| {
+            let input = f64::from(sample);
+            filtered = input - previous + 0.97 * filtered;
+            previous = input;
+            peak = peak.max(filtered.abs());
+            filtered
+        })
+        .collect();
+    let levels: Vec<_> = pcm
+        .chunks(320)
+        .map(|chunk| (chunk.iter().map(|v| v * v).sum::<f64>() / chunk.len() as f64).sqrt())
+        .collect();
+    let mut ranked = levels.clone();
+    ranked.sort_by(f64::total_cmp);
+    let floor = ranked[ranked.len() / 10];
+    if ranked[ranked.len() * 9 / 10] < (floor * 1.5).max(70.) {
+        return None;
+    }
+    let gain = (26000. / peak).min(12.);
+    let mut envelope = 1.;
+    for (chunk, energy) in pcm.chunks_mut(320).zip(levels) {
+        let target = (1. - (floor / energy.max(1.)).powi(2)).clamp(0.18, 1.);
+        for sample in chunk {
+            envelope += (target - envelope) * if target > envelope { 0.02 } else { 0.002 };
+            *sample *= gain * envelope;
+        }
+    }
+    Some(pcm.into_iter().map(|v| v.round() as i16).collect())
+}
+
+#[cfg(test)]
+#[test]
+fn adapts_to_steady_noise_and_preserves_quiet_or_immediate_speech() {
+    for (noise, speech) in [(30i16, 200i16), (680, 1800)] {
+        let mut gate = SignalGate::default();
+        for _ in 0..40 {
+            gate.push(&[noise; 1600]);
+        }
+        assert!(!gate.has_speech());
+        for _ in 0..4 {
+            gate.push(&[speech; 1600]);
+        }
+        assert!(gate.has_speech());
+        for _ in 0..11 {
+            assert!(!gate.push(&[noise; 1600]));
+        }
+        assert!(gate.push(&[noise; 1600]));
+    }
+    let mut gate = SignalGate::default();
+    for _ in 0..4 {
+        gate.push(&[500; 1600]);
+    }
+    gate.push(&[20; 1600]);
+    assert!(gate.has_speech());
+}
+#[cfg(test)]
+#[test]
+fn recovery_is_bounded_and_does_not_amplify_silence() {
+    assert!(recovery_audio(&[0; 16000]).is_none());
+    assert!(recovery_audio(&vec![10; 160001]).is_none());
+    let mut quiet = vec![0; 16000];
+    for (i, v) in quiet[3200..11200].iter_mut().enumerate() {
+        *v = (300.0 * (i as f64 * 0.1).sin()) as i16;
+    }
+    let recovered = recovery_audio(&quiet).unwrap();
+    assert_eq!(recovered.len(), quiet.len());
+    assert!(rms(&recovered) > rms(&quiet) * 5.);
+    assert!(recovered.iter().all(|v| v.unsigned_abs() <= 26000));
 }
 
 #[cfg(windows)]

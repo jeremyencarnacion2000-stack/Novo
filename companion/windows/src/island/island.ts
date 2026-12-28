@@ -1,3 +1,4 @@
+import { signalBars } from '../views/activity';
 import { TwinAvatar } from "../mochi/twin-avatar";
 // The island: DOM shell, sizing animation, Mochi placement, mouse handling.
 // Mirrors IslandRootView.swift + IslandWindowController.swift.
@@ -54,6 +55,7 @@ export class Island {
   private clipEl!: HTMLElement;
   private contentEl!: HTMLElement;
   private viewsEl!: HTMLElement;
+  private activity!: HTMLElement;
   private botCanvas!: HTMLCanvasElement;
   private twinAvatar!: TwinAvatar;
   private botGlow!: HTMLElement;
@@ -285,6 +287,7 @@ export class Island {
     this.botGlow = h("div", { id: "bot-glow" });
     this.botCanvas = h("canvas", { id: "bot-canvas" });
     this.greetingCanvas = h("canvas", { id: "greeting-canvas" });
+    this.activity=h('div',{class:'novo-compact'},h('span',{class:'novo-compact-label'}),signalBars());
     this.miniGrid = h("div", { id: "mini-grid" });
     this.countdown = h("div", { id: "countdown" });
 
@@ -319,6 +322,7 @@ export class Island {
       this.clipEl,
       this.botGlow,
       this.botCanvas,
+      this.activity,
       this.miniGrid,
       this.countdown,
     );
@@ -1095,7 +1099,7 @@ export class Island {
     this.engine.update(dt);
     const useTwin=this.botCanvas.style.opacity==='1' && !inWardrobe && (!showOutfit||outfit==='none') &&
       !this.engine.bodyColor && this.engine.morph<0.01 && !State.fileDragOver;
-    const avatarSize=Math.max(12,w*0.94);
+    const avatarSize=Math.max(12,w*(State.mode==='expanded'&&State.view==='prompt'?1.21:1.0));
     if(this.twinAvatar.render(State.effectiveState,useTwin,{left:this.botCx.value-avatarSize/2,top:this.botCy.value-avatarSize/2,size:avatarSize}))return;
     ctx.setTransform(dpr, 0, 0, dpr, BOT_SIDE * dpr, 0);
     ctx.clearRect(-BOT_SIDE, 0, wCss, hCss);
@@ -1152,7 +1156,7 @@ export class Island {
     for (const [name, view] of this.views) {
       const on = name === State.view;
       view.el.classList.toggle("on", on);
-      if (on) view.sync();
+      if (on || (name==='prompt'&&this.lastSyncedView==='prompt')) view.sync();
     }
 
     // The chat is the only view with a text field, so it is the only time the
@@ -1170,6 +1174,15 @@ export class Island {
 
     // Compact mini grid
     const showGrid = State.mode === "compact";
+    this.activity.hidden=!showGrid;
+    if(showGrid){
+      const label=this.activity.querySelector('.novo-compact-label')!;
+      const status=State.paused?'En pausa':State.pendingApproval?'Revisar permiso':State.voiceSpeaking?'Hablando':
+        State.voiceCaptureActive?(State.stateOverride==='thinking'?'Procesando':'Escuchando'):
+        State.voiceDraftBlocked?'Volver al chat':State.focusTask?.name||'Novo';
+      if(label.textContent!==status)label.textContent=status;
+      this.activity.dataset.active=String(State.voiceSpeaking||State.voiceCaptureActive);
+    }
     this.miniGrid.style.opacity = showGrid ? "1" : "0";
     if (showGrid) {
       const others = State.otherTasks.slice(0, 4);

@@ -1,0 +1,22 @@
+/* Shared by the island and the free-floating Twin. */
+[data-novo-avatar] { --aura:#79e9b0; isolation:isolate; }
+[data-novo-avatar][data-state="listening"] { --aura:#6dfad1; }
+[data-novo-avatar]:is([data-state="question"],[data-state="approval"]) { --aura:#ffd28b; }
+[data-novo-avatar][data-state="error"] { --aura:#ff978a; }
+[data-novo-avatar][data-size="full"]::before,
+[data-novo-avatar][data-size="full"]::after {
+  content:""; position:absolute; z-index:-1; pointer-events:none;
+  border-radius:50%; inset:5%; background:radial-gradient(ellipse,color-mix(in srgb,var(--aura) 24%, transparent), transparent 70%);
+}
+[data-novo-avatar][data-size="full"]::after {
+  inset:27% -3% 24%; transform:rotate(-24deg); background:none;
+  border:1px solid color-mix(in srgb,var(--aura) 48%,transparent);
+  box-shadow:0 0 8px color-mix(in srgb,var(--aura) 12%, transparent);
+}
+[data-novo-avatar] svg { filter:drop-shadow(0 3px 3px #002c246b); }
+@media (prefers-reduced-motion:no-preference) {
+  [data-novo-avatar][data-state="listening"]::after { animation:twin-pulse 1.15s ease-in-out alternate infinite; }
+  [data-novo-avatar]:is([data-state="working"],[data-state="thinking"])::after { animation:twin-orbit 3s linear infinite; }
+}
+@keyframes twin-pulse { to { scale:1.15; opacity:.42; } }
+@keyframes twin-orbit { to { transform:rotate(336deg); } }

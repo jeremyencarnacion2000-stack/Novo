@@ -45,6 +45,14 @@ while ($queue.Count -gt 0 -and $visited -lt 180 -and $rows.Count -lt 48) {
             $rawName = [string]$c.Name
             if ($rawName -match '(?i)password|passcode|contrase|credential|secreto|secret|pin\b|one.time.code|api.key|credit.card|tarjeta') { continue }
             $name = if ($role -eq 'field') {'Campo de texto'} else { [string]$c.Name }
+            # Only a separate static label can name an edit field. Its content
+            # must never be used as the name sent to the review surface.
+            if ($role -eq 'field' -and $c.LabeledBy) {
+                $caption = $c.LabeledBy.Current
+                if ($caption.ProcessId -eq $targetPid -and !$caption.IsPassword -and $caption.ControlType.Id -eq 50020 -and $caption.Name) {
+                    $name = [string]$caption.Name
+                }
+            }
             $name = ($name -replace '[\p{Cc}\p{Cf}]',' ').Trim()
             if ($name.Length -gt 160) { $name = $name.Substring(0,160) }
             # Refuse suspiciously named credential controls; avoid their subtree too.
@@ -53,7 +61,7 @@ while ($queue.Count -gt 0 -and $visited -lt 180 -and $rows.Count -lt 48) {
             if ($name -and $runtimeId.Count -gt 0 -and $runtimeId.Count -le 32) {
                 $toggle = $null
                 $pattern = $null
-                if ($role -eq 'checkbox' -and $c.IsEnabled -and $node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) {
+                if ($role -in @('checkbox','button') -and $c.IsEnabled -and $node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$pattern)) {
                     $value = [string]$pattern.Current.ToggleState
                     if ($value -in @('On','Off')) {$toggle = $value.ToLowerInvariant()}
                 }
@@ -92,6 +100,14 @@ $selected = $matching[0]
 $node = $selected.node
 $c = $node.Current
 if ($c.ProcessId -ne $targetPid -or $c.IsPassword -or !$c.IsEnabled -or $c.IsOffscreen -or (@($node.GetRuntimeId()) -join ',') -cne (@($req.runtimeId) -join ',')) { throw 'stale_element' }
+$receipt = @{verified=$true}
+# Only the already revalidated control can supply the optional visual cue.
+try {
+    $rect = $c.BoundingRectangle
+    if (!$rect.IsEmpty -and $rect.Width -gt 0 -and $rect.Height -gt 0) {
+        $receipt.point = @([int]($rect.Left + $rect.Width / 2), [int]($rect.Top + $rect.Height / 2))
+    }
+} catch { }
 if ($req.mode -eq 'focus') {
     if (!$selected.row.canFocus -or !$c.IsKeyboardFocusable) { throw 'unsupported_action' }
     $node.SetFocus()
@@ -107,7 +123,7 @@ if ($req.mode -eq 'focus') {
     if (!$selected.row.canInvoke -or !$node.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern,[ref]$p)) { throw 'unsupported_action' }
     $p.Invoke()
     # Invoke is acknowledged, not proof of a resulting app or remote state.
-    [Console]::Write('{"verified":true}')
+    [Console]::Write(($receipt | ConvertTo-Json -Compress))
     exit 0
 } elseif ($req.mode -eq 'set-text') {
     $p = $null
@@ -116,7 +132,7 @@ if ($req.mode -eq 'focus') {
     $p.SetValue($value)
     if ($node.Current.IsPassword -or [string]$p.Current.Value -cne $value) { throw 'unconfirmed_action' }
 } else {
-    if ($selected.row.role -ne 'checkbox' -or $req.expected -notin @('on','off') -or $req.desired -notin @('on','off') -or $req.expected -eq $req.desired) { throw 'unsupported_action' }
+    if ($selected.row.role -notin @('checkbox','button') -or $req.expected -notin @('on','off') -or $req.desired -notin @('on','off') -or $req.expected -eq $req.desired) { throw 'unsupported_action' }
     $p = $null
     if (!$node.TryGetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern,[ref]$p)) { throw 'unsupported_action' }
     if ([string]$p.Current.ToggleState -ine [string]$req.expected) { throw 'stale_state' }
@@ -124,4 +140,4 @@ if ($req.mode -eq 'focus') {
     if ([string]$p.Current.ToggleState -ine [string]$req.desired) { throw 'unconfirmed_action' }
 }
 Assert-SameRoot
-[Console]::Write('{"verified":true}')
+[Console]::Write(($receipt | ConvertTo-Json -Compress))

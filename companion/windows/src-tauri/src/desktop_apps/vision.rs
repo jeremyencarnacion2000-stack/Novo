@@ -315,6 +315,25 @@ impl CaptureRegistry {
         });
         image
     }
+    // Pointing is visual only. A click, wheel event or cloud analysis still
+    // consumes the original grant and can never extend the expiry.
+    pub(super) fn preview_point(
+        &self,
+        id: &str,
+        epoch: u64,
+    ) -> Result<CaptureGrant, novo_account::SafeError> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .filter(|g| {
+                g.image.id == id
+                    && g.epoch == epoch
+                    && g.issued.elapsed() <= Duration::from_secs(60)
+            })
+            .cloned()
+            .ok_or_else(unavailable)
+    }
     pub(super) fn take(
         &self,
         id: &str,
@@ -382,6 +401,7 @@ pub(super) fn click_snapshot(
     fresh: &WindowImage,
     x: u32,
     y: u32,
+    operation: super::PointerAction,
 ) -> Result<(), novo_account::SafeError> {
     use windows::Win32::{
         Foundation::{HWND, LPARAM, POINT, RECT, WPARAM},
@@ -391,10 +411,13 @@ pub(super) fn click_snapshot(
                 AreDpiAwarenessContextsEqual, GetWindowDpiAwarenessContext,
                 SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
             },
-            Input::KeyboardAndMouse::IsWindowEnabled,
+            Input::KeyboardAndMouse::{
+                GetAsyncKeyState, IsWindowEnabled, VK_CONTROL, VK_LBUTTON, VK_LWIN, VK_MBUTTON,
+                VK_MENU, VK_RBUTTON, VK_RWIN, VK_SHIFT,
+            },
             WindowsAndMessaging::{
                 GetAncestor, GetClientRect, GetWindowThreadProcessId, PostMessageW,
-                WindowFromPoint, GA_ROOT, WM_LBUTTONDOWN, WM_LBUTTONUP,
+                WindowFromPoint, GA_ROOT, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL,
             },
         },
     };
@@ -472,9 +495,52 @@ pub(super) fn click_snapshot(
         {
             return Err(unavailable());
         }
-        let lp = LPARAM((client.x as u32 | ((client.y as u32) << 16)) as isize);
-        PostMessageW(Some(hit), WM_LBUTTONDOWN, WPARAM(1), lp).map_err(|_| unavailable())?;
-        PostMessageW(Some(hit), WM_LBUTTONUP, WPARAM(0), lp).map_err(|_| unavailable())?;
+        use super::PointerAction::*;
+        let input_busy = || {
+            [
+                VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN,
+            ]
+            .iter()
+            .any(|key| GetAsyncKeyState(key.0 as i32) < 0)
+        };
+        if input_busy() || !crate::voice::session_unlocked() {
+            return Err(unavailable());
+        }
+        let wheel = match operation {
+            ScrollUp | ScrollDown => {
+                Some(wheel_message(x, y, operation == ScrollUp).ok_or_else(unavailable)?)
+            }
+            _ => None,
+        };
+        if operation == Move {
+            return if super::pointer::show(grant.target, x, y) {
+                Ok(())
+            } else {
+                Err(unavailable())
+            };
+        }
+        if input_busy()
+            || WindowFromPoint(point) != hit
+            || GetAncestor(hit, GA_ROOT) != root
+            || GetWindowThreadProcessId(hit, Some(&mut pid)) == 0
+            || pid != grant.target.pid
+            || !IsWindowEnabled(hit).as_bool()
+            || window_bounds(grant.target) != Some(bounds)
+        {
+            return Err(unavailable());
+        }
+        // Direct the event to the verified child, never inject an unbound global click.
+        if let Some((delta, position)) = wheel {
+            PostMessageW(Some(hit), WM_MOUSEWHEEL, WPARAM(delta), LPARAM(position))
+                .map_err(|_| unavailable())?;
+        } else if operation == Click {
+            let lp = LPARAM((client.x as u32 | ((client.y as u32) << 16)) as isize);
+            PostMessageW(Some(hit), WM_LBUTTONDOWN, WPARAM(1), lp).map_err(|_| unavailable())?;
+            PostMessageW(Some(hit), WM_LBUTTONUP, WPARAM(0), lp).map_err(|_| unavailable())?;
+        }
+        // The click has already been submitted. A missing visual cue must
+        // never lead to a retry or a duplicate operation.
+        let _ = super::pointer::show(grant.target, x, y);
     }
     Ok(())
 }
@@ -491,4 +557,54 @@ fn map_preview_only_inside_captured_rect() {
         Some((1179, 739))
     );
     assert!(screen_point([0, 0, 100, 100], 50, 50, 50, 0).is_none());
+}
+
+// WM_MOUSEWHEEL takes signed screen coordinates, including monitors left of the primary.
+fn wheel_message(x: i32, y: i32, up: bool) -> Option<(usize, isize)> {
+    let (x, y) = (i16::try_from(x).ok()?, i16::try_from(y).ok()?);
+    let delta: i16 = if up { 120 } else { -120 };
+    Some((
+        (delta as u16 as usize) << 16,
+        (x as u16 as isize) | ((y as u16 as isize) << 16),
+    ))
+}
+
+#[test]
+fn wheel_direction_and_signed_screen_position() {
+    assert_eq!(
+        wheel_message(-2, -3, true),
+        Some((120 << 16, 0xfffdfffeu32 as isize))
+    );
+    assert_eq!(wheel_message(1, 2, false), Some((0xff88_0000, 0x0002_0001)));
+    assert_eq!(wheel_message(32768, 0, true), None);
+    assert_eq!(wheel_message(0, -32769, false), None);
+}
+
+#[test]
+fn pointing_preserves_one_consumable_action_with_original_epoch_and_expiry() {
+    let registry = CaptureRegistry::default();
+    let mut image = preview(1, 1, 4, &[4, 3, 2, 255]).unwrap();
+    image.id = "one".into();
+    let grant = CaptureGrant {
+        image,
+        target: WindowTarget {
+            handle: 1,
+            pid: 1,
+            started: Some(1),
+        },
+        app_id: "editor".into(),
+        epoch: 7,
+        issued: Instant::now(),
+    };
+    let mut expired = grant.clone();
+    expired.issued -= Duration::from_secs(61);
+    *registry.0.lock().unwrap() = Some(expired);
+    assert!(registry.preview_point("one", 7).is_err());
+    *registry.0.lock().unwrap() = Some(grant);
+    assert!(registry.preview_point("other", 7).is_err());
+    assert!(registry.preview_point("one", 8).is_err());
+    assert!(registry.preview_point("one", 7).is_ok());
+    assert!(registry.take("one", 7).is_ok());
+    assert!(registry.preview_point("one", 7).is_err());
+    assert!(registry.take("one", 7).is_err());
 }

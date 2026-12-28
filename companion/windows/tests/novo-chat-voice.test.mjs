@@ -290,3 +290,47 @@ test("pausing wake invalidates a late positive result before a resumed detector 
     State.stateOverride = originalStateOverride;
   }
 });
+
+test('Novo rearms in open chat after uncertainty, defers to speech, and protects a successful draft', async t=>{
+  const original=internals.invoke;
+  const previous={settings:State.settings,view:State.view,mode:State.mode,paused:State.paused};
+  t.mock.method(Sound,'play',()=>{});
+  const flush=()=>new Promise(resolve=>setTimeout(resolve,5));
+  const waits=[];
+  calls.length=0;
+  State.settings={...DEFAULT_SETTINGS,voiceWakeEnabled:true,voiceInputMode:'local'};
+  State.mode='expanded';State.view='prompt';State.paused=false;
+  internals.invoke=async(cmd,args)=>{
+    if(cmd==='voice_wake_wait')return new Promise(resolve=>waits.push(resolve));
+    return original(cmd,args);
+  };
+  const view=buildPrompt(()=>{});
+  let openings=0;
+  view.el.querySelector('.chat-input').value='';
+  try {
+    await flush();
+    registerVoiceWake(()=>{openings++;});
+    assert.equal(waits.length,1);
+    waits[0](true);await flush();
+    const id=()=>calls.findLast(([cmd])=>cmd==='voice_input_start')[1].requestId;
+    const requestId=id();
+    emit('novo-voice-input',{requestId,state:'listening'});
+    emit('novo-voice-input',{requestId,state:'processing'});
+    State.notify();await flush();assert.equal(waits.length,1);
+    emit('novo-voice-input',{requestId,state:'error',code:'speech_uncertain'});
+    await flush();assert.equal(waits.length,2);
+    assert.equal(view.el.querySelector('.novo-voice-retry').hidden,false);
+    waits[1](true);await flush();assert.notEqual(id(),requestId);
+    emit('novo-voice-input',{requestId:id(),state:'finished',text:'Abre el editor'});
+    await flush();assert.equal(waits.length,2);
+    assert.equal(openings,0);
+    assert.equal(view.el.querySelector('.chat-input').value,'Abre el editor');
+    State.voiceSpeaking=true;State.notify();
+    const input=view.el.querySelector('.chat-input');input.value='';input.fire('input');
+    await flush();assert.equal(waits.length,2);
+    State.voiceSpeaking=false;State.notify();await flush();assert.equal(waits.length,3);
+  }finally{
+    window.dispatchEvent(new Event('beforeunload'));waits.at(-1)?.(false);
+    view.dispose();internals.invoke=original;Object.assign(State,previous);State.voiceSpeaking=false;
+  }
+});

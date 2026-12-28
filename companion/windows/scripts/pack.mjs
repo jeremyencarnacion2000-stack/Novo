@@ -10,7 +10,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const bundleRoot = join(root, "target", "release", "bundle");
 const outDir = join(root, "release");
 
-const { version } = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
+// Keep platform release metadata separate from the shared runtime/security policy.
+const configFile = process.platform === "win32" ? "tauri.windows.conf.json" : "tauri.conf.json";
+const { version } = JSON.parse(readFileSync(join(root, "src-tauri", configFile), "utf8"));
+if (process.platform === "win32" && version !== JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version) {
+  throw new Error("Windows installer and package versions differ");
+}
 
 // What each platform ships: where Tauri puts it, how to recognise it, and the
 // names it is published under (the rolling name, when there is one, always

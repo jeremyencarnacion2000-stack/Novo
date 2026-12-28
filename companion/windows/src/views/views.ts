@@ -112,7 +112,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
   const novoBtn = h("button", {
     class: "novo-account", title: tl("Cuenta y actividad de Novo"), "aria-label": tl("Cuenta y actividad de Novo"),
     onclick: () => { actions.blip(); void Bridge.openNovo(); },
-  }, "N");
+  }, h('span',{class:'novo-signet','aria-hidden':'true'}),h('span',{text:'novo'}));
   const gearBtn = h("button", { title: tl("Settings"), onclick: () => go("settings") }, svg(ICONS.gear, 14));
   const soundBtn = h("button", { title: tl("Mute"), onclick: () => actions.toggleSound() }, svg(ICONS.speakerOn, 14));
   // Plan usage pills (off by default): before the gear, Claude first, as on the Mac.
@@ -129,8 +129,9 @@ export function buildHeader(actions: ViewActions): ViewHost {
   const el = h(
     "div",
     { id: "header" },
+    novoBtn,
     h("div", { class: "tabs" }, tabHome, tabChat, tabDrop),
-    h("div", { class: "header-actions" }, planPills, novoBtn, gearBtn, soundBtn),
+    h("div", { class: "header-actions" }, planPills, gearBtn, soundBtn),
   );
   const headerActions = el.lastElementChild as HTMLElement;
 
@@ -420,19 +421,17 @@ function lighten(hex: string, amount: number): string {
 // ── Empty ─────────────────────────────────────────────────────────────────────
 
 function buildEmpty(actions: ViewActions): ViewHost {
-  const body = h(
-    "div",
-    { class: "stack", style: "padding:0 18px 0 118px;flex-direction:row;align-items:center;gap:16px" },
-    h(
-      "div",
-      { style: "display:flex;flex-direction:column;gap:5px" },
-      h("div", { class: "title", text: tl("Nothing running right now.") }),
-      h("div", { class: "sub", text: tl("Drop a file or window, or ask me anything.") }),
-    ),
-    h("div", { class: "grow" }),
-    btn(tl("Ask Claude"), "primary", () => actions.setView("prompt")),
-  );
-  return { el: h("div", { class: "view" }, card(null, body)), sync() {} };
+  const title=h('div',{class:'novo-rest-title'});
+  const hint=h('div',{class:'novo-rest-hint'});
+  const open=h('button',{class:'novo-round',title:tl("Ask"),'aria-label':tl('Ask'),onclick:()=>actions.setView('prompt')},svg(ICONS.bubble,18));
+  const drop=h('button',{class:'novo-round secondary',title:tl("Drop"),'aria-label':tl('Drop'),onclick:()=>actions.setView('upload')},svg(ICONS.plus,16));
+  const el=h('div',{class:'view novo-rest'},card(null,h('div',{class:'novo-rest-body'},
+    h('div',{class:'grow'},title,hint),drop,open)));
+  return {el,sync(){
+    const local=State.settings.voiceInputMode==='local'&&State.settings.voiceWakeEnabled&&State.settings.chatProvider!=='codex';
+    title.textContent=State.paused?'Novo en pausa':State.voiceDraftBlocked?'Continúa en el chat':'¿Qué hacemos hoy?';
+    hint.textContent=local&&!State.paused&&!State.voiceDraftBlocked?'Di «Novo» y espera el tono para hablar.':'Abre el chat o arrastra un archivo aquí.';
+  }};
 }
 
 // ── Approval ──────────────────────────────────────────────────────────────────

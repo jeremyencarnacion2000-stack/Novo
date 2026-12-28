@@ -16,13 +16,21 @@ try {
     $engine.LoadGrammar([System.Speech.Recognition.Grammar]::new($grammar))
     if ($ProbeWave) { $engine.SetInputToWaveFile($ProbeWave) }
     else { $engine.SetInputToDefaultAudioDevice() }
-    $result = $engine.Recognize([TimeSpan]::FromSeconds(20))
-    if ($ProbeWave -and $result) {
-        [Console]::Error.WriteLine(('recognized={0} confidence={1:F3}' -f $result.Text, $result.Confidence))
-    }
-    if ($result -and $result.Text -ieq 'Novo' -and $result.Confidence -ge 0.915) {
-        [Console]::Write('novo')
-    }
+    # Keep the recognizer warm across distractors, within the native watchdog.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $remaining = 20000 - $clock.ElapsedMilliseconds
+        if ($remaining -lt 100) { break }
+        $result = $engine.Recognize([TimeSpan]::FromMilliseconds($remaining))
+        if ($ProbeWave -and $result) {
+            [Console]::Error.WriteLine(('recognized={0} confidence={1:F3}' -f $result.Text, $result.Confidence))
+        }
+        if ($result -and $result.Text -ieq 'Novo' -and $result.Confidence -ge 0.915) {
+            [Console]::Write('novo')
+            break
+        }
+        if (-not $result) { break }
+    } while (-not $ProbeWave)
 } finally {
     $engine.Dispose()
 }

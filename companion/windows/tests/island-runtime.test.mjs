@@ -31,7 +31,15 @@ test("upstream reserved sounds and the replacement orb are not bundled", () => {
 });
 
 test("release versions agree and keep native identity, helper and legal resources", () => {
-  const cfg = JSON.parse(read('src-tauri/tauri.conf.json'));
+  const shared = JSON.parse(read('src-tauri/tauri.conf.json'));
+  const windows = JSON.parse(read('src-tauri/tauri.windows.conf.json'));
+  // Tauri applies the target platform overlay before compiling. It must
+  // never override permissions, executable resources or app identity.
+  assert.deepEqual(Object.keys(windows), ['version']);
+  const cfg = {...shared,...windows};
+  assert.deepEqual(cfg.app, shared.app);
+  assert.deepEqual(cfg.bundle, shared.bundle);
+  assert.match(read('scripts/pack.mjs'), /tauri\.windows\.conf\.json/);
   const version=JSON.parse(read('package.json')).version;
   assert.match(version,/^\d+\.\d+\.\d+$/);
   assert.equal(JSON.parse(read('package-lock.json')).version,version);

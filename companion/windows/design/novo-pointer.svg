@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="84" height="54" viewBox="0 0 84 54">
+  <defs>
+    <linearGradient id="jade" x2="0.4" y2="1"><stop stop-color="#96ffdb"/><stop offset="1" stop-color="#26dbac"/></linearGradient>
+  </defs>
+  <g stroke-linejoin="round">
+    <path d="M6 7L16 35L21 22L34 17Z" fill="#031d19" stroke="#031d19" stroke-width="4"/>
+    <path d="M6 6L16 34L21 21L34 16Z" fill="url(#jade)" stroke="#f2fffb" stroke-width="2"/>
+    <rect x="23" y="24" width="56" height="25" rx="12.5" fill="#0b1717" stroke="#62efc8" stroke-width="1.5"/>
+    <g transform="translate(35 31)" fill="none" stroke="#a4ffe7" stroke-width="2.15" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M0 10V0L7 10V0M18 6.5a3.5 3.5 0 1 0 -7 0a3.5 3.5 0 0 0 7 0M20 3l3 7 3-7M35 6.5a3.5 3.5 0 1 0 -7 0a3.5 3.5 0 0 0 7 0"/>
+    </g>
+  </g>
+</svg>

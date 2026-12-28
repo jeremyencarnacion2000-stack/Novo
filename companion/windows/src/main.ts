@@ -2,6 +2,7 @@
 
 import "./style.css";
 import "./novo-island.css";
+import "./scrollbars.css";
 import { Bridge, IS_TAURI, onEvent } from "./core/bridge";
 import { Sound } from "./core/sound";
 import { State, type Settings } from "./core/state";
