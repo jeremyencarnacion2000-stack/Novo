@@ -12,7 +12,7 @@ export class LocalSpeech {
   state:{status:'idle'|'starting'|'speaking'|'error';requestId:string|null;error:string|null}={status:'idle',requestId:null,error:null};
   private api:SpeechApi; private changed:()=>void; private generation=0; private disposed=false;
   private unsubscribe:(()=>void)|null=null; private ready:Promise<void>; private available=true;
-  constructor(api:SpeechApi,subscribe:Subscribe,changed:()=>void) {
+  constructor(api:SpeechApi,subscribe:Subscribe,changed:()=>void,ended?:(finished:boolean)=>void) {
     this.api=api;this.changed=changed;
     this.ready=subscribe('novo-speech-state',event=>{
       if(this.disposed||event.requestId!==this.state.requestId)return;
@@ -20,6 +20,7 @@ export class LocalSpeech {
       else {this.state.status=event.state==='error'?'error':'idle';this.state.requestId=null;}
       if(event.state==='error')this.state.error=CODES.has(event.code??'')?event.code!:'speech_unavailable';
       this.changed();
+      if(event.state!=='speaking')ended?.(event.state==='finished');
     }).then(stop=>{if(this.disposed)stop();else this.unsubscribe=stop;}).catch(()=>{this.available=false;});
   }
   async play(markdown:string) {

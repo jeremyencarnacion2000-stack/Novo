@@ -67,6 +67,7 @@ pub struct Settings {
     pub voice_input_language: VoiceInputLanguage,
     pub voice_local_voice_id: String,
     pub voice_wake_enabled: bool,
+    pub voice_conversation_enabled: bool,
     pub voice_spoken_replies: bool,
     /// Addresses of the model servers once connected; empty means not connected.
     pub ollama_url: String,
@@ -160,6 +161,7 @@ impl Default for Settings {
             voice_input_language: VoiceInputLanguage::Auto,
             voice_local_voice_id: String::new(),
             voice_wake_enabled: false,
+            voice_conversation_enabled: false,
             voice_spoken_replies: false,
             ollama_url: String::new(),
             lmstudio_url: String::new(),
@@ -457,6 +459,7 @@ mod tests {
   "voiceInputLanguage": "es",
   "voiceLocalVoiceId": "windows-voice-test",
   "voiceWakeEnabled": true,
+  "voiceConversationEnabled": true,
   "voiceSpokenReplies": true,
   "ollamaUrl": "http://127.0.0.1:11434",
   "lmstudioUrl": "http://127.0.0.1:1234",
@@ -495,7 +498,7 @@ mod tests {
     }
 
     fn defaults() -> Value {
-        json!({
+        let mut expected = json!({
             "soundEnabled": true,
             "soundVolume": 0.12,
             "autoCloseInterval": 15.0,
@@ -537,7 +540,9 @@ mod tests {
             "companionDeviceId": "12345678-1234-4123-8123-123456789abc",
             "companionDeviceName": "Novo PC",
             "companionRevocationPending": false
-        })
+        });
+        expected["voiceConversationEnabled"] = json!(false);
+        expected
     }
 
     fn assert_new_device_id(id: &str) {
@@ -635,6 +640,14 @@ mod tests {
         let loaded = shown(&parse(&custom_with("model", None)).unwrap());
         let mut expected = custom();
         expected["model"] = json!(crate::claude::DEFAULT_MODEL);
+        assert_eq!(loaded, expected);
+    }
+
+    #[test]
+    fn old_settings_require_consent_for_follow_up_listening() {
+        let loaded = shown(&parse(&custom_with("voiceConversationEnabled", None)).unwrap());
+        let mut expected = custom();
+        expected["voiceConversationEnabled"] = json!(false);
         assert_eq!(loaded, expected);
     }
 
@@ -741,6 +754,7 @@ mod tests {
             ("voiceInputLanguage", json!("fr")),
             ("voiceLocalVoiceId", json!(false)),
             ("voiceWakeEnabled", json!("yes")),
+            ("voiceConversationEnabled", json!("yes")),
             ("voiceSpokenReplies", json!(1)),
             ("companionCaptureEnabled", json!("yes")),
             ("companionCapturePaused", json!([])),
@@ -988,6 +1002,7 @@ mod tests {
                 "voiceInputLanguage",
                 "voiceLocalVoiceId",
                 "voiceWakeEnabled",
+                "voiceConversationEnabled",
                 "voiceSpokenReplies",
                 "ollamaUrl",
                 "lmstudioUrl",

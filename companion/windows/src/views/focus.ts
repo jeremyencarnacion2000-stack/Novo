@@ -405,16 +405,16 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
       return {pause:'Reproducción en pausa.',play:'Reproducción reanudada.',next:'Siguiente canción.',previous:'Canción anterior.'}[a]
     }
     if(!user)return 'Conecta tu cuenta de Novo.'
-    if(cmd.kind==='brief'||cmd.kind==='next'){
+    if(cmd.kind==='brief'||cmd.kind==='tomorrow'||cmd.kind==='next'){
       if(loading||writing)return 'La agenda se está actualizando. Inténtalo en un momento.'
       await refresh()
       if(!allowed()||!agenda||owner!==user)return 'No pude verificar tu agenda.'
-      const list=byDate(tasks(),'today',now)
+      const list=cmd.kind==='tomorrow'?byDate(tasks(),'all',now).filter(t=>taskDay(t)===day(shift(now,1))):byDate(tasks(),'today',now)
       if(cmd.kind==='next'){
         const next=byDate(tasks(),'all',now).find(t=>t.scheduledStart&&Date.parse(t.scheduledStart)>now.getTime())
         return next?'Lo próximo en tu agenda es '+next.title+', '+when(next,now)+'.':'No veo otra tarea con hora programada.'
       }
-      if(!list.length)return 'No veo tareas pendientes para hoy.'
+      if(!list.length)return cmd.kind==='tomorrow'?'No veo tareas para mañana.':'No veo tareas pendientes para hoy.'
       const intro=list.length===1?'Veo una tarea pendiente. ':'Veo '+list.length+' tareas pendientes. '
       return intro+list.slice(0,3).map(t=>t.title+' · '+when(t,now)).join('. ')+'.'
     }

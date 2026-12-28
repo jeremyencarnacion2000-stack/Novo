@@ -27,10 +27,11 @@ pub async fn voice_wake_wait(
     app: tauri::AppHandle,
     shared: tauri::State<'_, crate::Shared>,
     request_id: String,
+    stop_only: Option<bool>,
 ) -> Result<bool, String> {
     #[cfg(not(windows))]
     {
-        let _ = (app, shared, request_id);
+        let _ = (app, shared, request_id, stop_only);
         Err("wake_unavailable".into())
     }
     #[cfg(windows)]
@@ -73,6 +74,7 @@ pub async fn voice_wake_wait(
             .into_iter()
             .map(String::from)
             .chain([script.to_string_lossy().into_owned()])
+            .chain(stop_only.unwrap_or(false).then(|| "-StopOnly".to_string()))
             .collect::<Vec<_>>();
             crate::project_work::process::run_guarded(&exe, &args, None, None, 27, 32, child_cancel)
         });

@@ -1,4 +1,5 @@
-import { quickCommand, type QuickHandler } from '../core/quick-command';
+import { Dialogue } from '../core/dialogue';
+import { type QuickHandler } from '../core/quick-command';
 import { stepTrack,signalBars } from './activity';
 // Chat view — DOM port of PromptView / ChatBubble / TypingDotsView /
 // ModelPickerView from IslandViewContent.swift.
@@ -22,7 +23,7 @@ import { N_, t, tl } from "../i18n/i18n";
 import { NovoChatController } from '../core/novo-chat';
 import { CompanionDictation, dictationMessage } from "../core/companion-dictation";
 import {isRoutineControl,resolveControl,localControlIntent,parseDesktopCommand,executeDesktopCommand,inspectDesktopWindow,captureDesktopWindow,canUseNovoProject,parseDesktopPlan,desktopPlanningGoal,validDesktopProposal,snapshotPixel,describeDesktopStep,executeDesktopPlan,type DesktopCommand,type DesktopWindowAction,type DesktopStep} from '../core/desktop-command';
-import {NOVO_WAKE_EVENT} from '../island/voice-wake';
+import {NOVO_WAKE_EVENT,NOVO_STOP_EVENT} from '../island/voice-wake';
 import { buildCodexPrompt } from './codex-chat';
 import { buildReplySpeech } from './reply-speech';
 
@@ -331,11 +332,15 @@ export function buildPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
 /** The signed-in Novo account and server history remain independent of local plan chat. */
 function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): ViewHost {
   let dictation: CompanionDictation | null = null;
-  const playback=buildReplySpeech(()=>dictation?.cancel());
+  const dialogue=new Dialogue();
+  let following=false;
+  let followTimer:ReturnType<typeof setTimeout>|undefined;
+  let watchdog:ReturnType<typeof setTimeout>|undefined;
+  const playback=buildReplySpeech(()=>dictation?.cancel(),afterSpeech);
   const conversations=buildChoiceMenu('novo-conversations',t('Conversación de Novo'),value=>{++speechTurn;playback.stop();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;void controller.selectConversation(value);},open=>{body.classList.toggle('history-open',open);});
   const settingsButton=h('button',{type:'button',class:'novo-chat-settings','aria-label':tl('Configuración del chat'),title:tl('Configuración del chat'),onclick:()=>void Bridge.openSettingsWindow('assistant')},svg(ICONS.gear,12));
   const connect=h('button',{type:'button',class:'novo-chat-link',text:tl('Conectar'),onclick:()=>void Bridge.openNovo()});
-  const voiceBadge=h('span',{class:'novo-mode'},signalBars(),h('span',{class:'novo-mode-label'}));
+  const voiceBadge=h('button',{class:'novo-mode',type:'button',onclick:()=>toggleSession()},signalBars(),h('span',{class:'novo-mode-label'}));
   const header=h('div',{class:'novo-chat-heading'},conversations.el,connect,voiceBadge,playback.el,settingsButton);
   const chip=h('div',{class:'novo-unshared-file'});
   const log=h('div',{class:'chat-log','aria-label':tl('Mensajes de la cuenta')});
@@ -349,7 +354,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
   const input=h('input',{class:'chat-input',type:'text',maxlength:12000,'aria-label':tl('Mensaje para Novo'),placeholder:tl('Habla con Novo…')});
   const send=h('button',{class:'send-btn','aria-label':tl('Enviar mensaje')},svg(ICONS.arrowUp,11));
   const voiceButton=h("button",{type:"button",class:"novo-voice-button","aria-label":tl(VOICE_LABELS.start),title:tl(VOICE_LABELS.start)},svg(ICONS.mic,14,{stroke:1.8}));
-  const cancel=h('button',{class:'novo-chat-link',text:tl('Cancelar respuesta'),onclick:()=>{if(localBusy&&!localRequestId){++speechTurn;localExchange=null;}cancelDesktop();void controller.cancel();}});
+  const cancel=h('button',{class:'novo-chat-link',text:tl('Cancelar respuesta'),onclick:()=>{endSession();if(localBusy&&!localRequestId){++speechTurn;localExchange=null;}cancelDesktop();void controller.cancel();}});
   const bar=h('div',{class:'chat-bar'},input,cancel,voiceButton,send);
   const welcome=h('div',{class:'novo-welcome',hidden:true});
   const shortcuts=h('div',{class:'novo-starters',hidden:true});
@@ -414,17 +419,66 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;
     void Bridge.desktopActionCancel(localRequestId).catch(()=>{});
   }
+  function enableSession(){
+    if(disposed||!speechAccount||controller.state.account?.revocationPending||State.paused||State.pendingApproval||State.desktopChoiceOpen||
+      State.mode!=='expanded'||State.view!=='prompt'||State.settings.voiceInputMode!=='local')return false;
+    State.voiceSession=true;
+    clearTimeout(watchdog);
+    watchdog=setTimeout(()=>{if(State.voiceSession)interrupt();},150000);
+    State.notify();
+    return true;
+  }
+  function endSession(){
+    clearTimeout(followTimer);clearTimeout(watchdog);following=false;
+    if(State.voiceSession){State.voiceSession=false;dialogue.clear();State.notify();}
+  }
+  function interrupt(){
+    if(disposed)return;
+    endSession();handsFree=false;++speechTurn;
+    playback.stop();dictation?.cancel();
+    if(localBusy)cancelDesktop();
+    if(controller.state.activeRequestId)void controller.cancel();
+    voiceStatus.hidden=true;retryVoice.hidden=true;syncSend();
+  }
+  function toggleSession(){
+    if(State.voiceSession){interrupt();return;}
+    if(State.settings.voiceInputMode!=='local'){void Bridge.openSettingsWindow('assistant');return;}
+    if(!input.value&&!State.voiceDraftBlocked&&!dictation?.isListening&&enableSession())startVoiceDraft('wake');
+  }
+  function afterSpeech(finished:boolean){
+    if(!State.voiceSession||disposed)return;
+    if(!finished){endSession();return;}
+    const turn=speechTurn;
+    clearTimeout(followTimer);
+    // Let the output buffer finish before opening the local input device.
+    followTimer=setTimeout(()=>{
+      if(disposed||!State.voiceSession||turn!==speechTurn)return;
+      if(input.value||State.voiceDraftBlocked||State.voiceSpeaking||localBusy||dictation?.isListening||
+        controller.state.activeRequestId||controller.state.account?.revocationPending||!enableSession()){
+        endSession();return;
+      }
+      following=true;
+      startVoiceDraft('wake');
+    },350);
+  }
   function canSubmit(){
-    const local=quick && !State.paused && controller.state.phase==='idle' && !controller.state.account?.revocationPending &&
-      controller.state.account?.state==='connected' && quickCommand(input.value||'');
-    return !!local || controller.canSend || (controller.canControlDesktop && !!(parseDesktopCommand(input.value||'')||parseDesktopPlan(input.value||'')||desktopPlanningGoal(input.value||'')));
+    const text=input.value||'';
+    const intent=dialogue.interpret(text);
+    const local=!State.paused&&controller.state.phase==='idle'&&!controller.state.account?.revocationPending&&
+      controller.state.account?.state==='connected'&&((quick&&intent.quick)||intent.clarify||intent.close||intent.listen);
+    return !!local || controller.canSend || (controller.canControlDesktop && !!(intent.command||intent.sequence||parseDesktopPlan(text)||desktopPlanningGoal(text)));
   }
   function syncBadge(){
     const mode=State.paused?'Pausado':State.voiceSpeaking?'Hablando':State.voiceCaptureActive?
       State.stateOverride==='thinking'?'Procesando':'Escuchando':localBusy?'En curso':State.desktopChoiceOpen?'En revisión':
       State.settings.voiceInputMode==='local'?'Voz local':State.settings.voiceInputMode==='cloud'?'Voz en línea':'Solo texto';
+    voiceBadge.setAttribute('aria-pressed',String(State.voiceSession));
+    const title=State.voiceSession?'Finalizar conversación':State.settings.voiceInputMode==='local'?'Conversar por voz':'Configurar voz';
+    voiceBadge.setAttribute('aria-label',title);voiceBadge.setAttribute('title',title);
+    voiceBadge.disabled=!State.voiceSession&&!!(input.value||localBusy||State.voiceDraftBlocked||State.pendingApproval||State.desktopChoiceOpen||dictation?.isListening);
     const label=voiceBadge.querySelector('.novo-mode-label');
-    if(label&&label.textContent!==mode)label.textContent=mode;
+    const badge=State.voiceSession?mode+' · Finalizar':mode==='Voz local'&&speechAccount?'Conversar':mode;
+    if(label&&label.textContent!==badge)label.textContent=badge;
     voiceBadge.dataset.active=String(State.voiceCaptureActive||State.voiceSpeaking||localBusy);
   }
   function syncSend(){
@@ -448,11 +502,12 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       const auto=handsFree && source==='wake' && recognized && !input.value && !disposed
         && State.mode==='expanded' && State.view==='prompt' && !State.paused && !State.pendingApproval
         && !State.desktopChoiceOpen && !State.voiceSpeaking && !localBusy && !State.voiceDraftBlocked
-        && State.settings.voiceWakeEnabled && State.settings.voiceInputMode==='local';
+        && (State.settings.voiceWakeEnabled||State.voiceSession) && State.settings.voiceInputMode==='local';
       handsFree=false;
       input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();
       // Use the same command parser, permissions and review UI as an explicit Send.
       if(auto && canSubmit()) void submit();
+      else if(State.voiceSession)endSession();
     },
     preparing(){
       State.voiceCaptureActive=true;welcome.hidden=true;shortcuts.hidden=true;
@@ -470,7 +525,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       voiceButton.classList.toggle('listening',active);
       voiceButton.setAttribute("aria-label",t(active?VOICE_LABELS.stop:VOICE_LABELS.start));
       voiceButton.replaceChildren(svg(active?ICONS.stop:ICONS.mic,active?11:14,{stroke:1.8}));
-      voiceStatus.textContent=active&&handsFree?'Te escucho · Se enviará al terminar de hablar':active?t("Listening… press the microphone button again to stop"):"";
+      voiceStatus.textContent=active&&following?'Te escucho · Sigue hablando sin decir «Novo»':active&&handsFree?'Te escucho · Se enviará al terminar de hablar':active?t("Listening… press the microphone button again to stop"):"";
       voiceStatus.hidden=!active&&!voiceStatus.dataset.error;
       if(active)delete voiceStatus.dataset.error;
       if(active)welcome.hidden=true;
@@ -479,10 +534,15 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       syncSend();if(active)send.disabled=true;
       input.disabled=active||localBusy||Boolean(controller.state.activeRequestId);
       onHeightChange();
-      if(active&&source==='wake')Sound.play('voice-ready');
+      if(active&&source==='wake'&&!following)Sound.play('voice-ready');
     },
     processing(){voiceStatus.textContent=t("Transcribing on this PC…");voiceStatus.hidden=false;State.stateOverride='thinking';State.notify();onHeightChange();},
+    stopped(){handsFree=false;endSession();},
     error(kind){
+      if(following&&kind==='no-speech'){
+        handsFree=false;endSession();retryVoice.hidden=true;voiceStatus.hidden=true;syncSend();return;
+      }
+      endSession();
       if(handsFree && speechAccount && !State.paused && ['uncertain','no-speech'].includes(kind))
         playback.repeatPrompt();
       handsFree=false;
@@ -501,6 +561,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     return context;
   }},onEvent,draw);
   void onEvent<Settings>('settings-changed',settings=>{
+    endSession();dialogue.clear();
     cancelDesktop();localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;State.settings={...State.settings,...settings};draw();
     playback.settingsChanged();
     dictation?.cancel();
@@ -510,7 +571,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     if(disposed)return;
     const state=controller.state;const busy=state.activeRequestId!==null;
     const accountKey=state.account?.state==='connected'?state.account.authorization?.user.id??'':'';
-    if(accountKey!==speechAccount){cancelDesktop();speechAccount=accountKey;++speechTurn;playback.stop();dictation?.cancel();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;}
+    if(accountKey!==speechAccount){endSession();dialogue.clear();cancelDesktop();speechAccount=accountKey;++speechTurn;playback.stop();dictation?.cancel();voiceDraft=false;speakLocalResult=false;localExchange=null;localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;}
     const replies=(state.conversation?.messages??[]).filter(m=>m.role==='assistant');
     playback.update(state.account?.state==='connected'?`${state.account.authorization?.user.id}/${state.conversation?.id??''}`:'',(!localExchange?.continuing?localExchange?.response:undefined)??replies[replies.length-1]?.content??'');
     connect.hidden=state.account?.state==='connected'||state.phase==='loading';
@@ -685,6 +746,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     if(!localElements.length)review=null;
     const choosing=localWindows.length>0||localElements.length>0||!!localImage||!!localPlan||!!planningGoal;
     actionPanel.classList.toggle('desktop-choice',choosing);
+    if(choosing||state.assistantActions.some(a=>a.status==='proposed'))endSession();
     if(State.desktopChoiceOpen!==choosing){State.desktopChoiceOpen=choosing;onHeightChange();}
     actionPanel.hidden=state.assistantActions.length===0&&!state.actionError&&!localExchange;
     if(choosing&&(review||localImage)&&!actionPanel.matches?.(':focus-within'))actionPanel.scrollTop=0;
@@ -736,7 +798,10 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
         catalog:exchange.response, launch:'Abriendo la aplicación…', windows:'Buscando la ventana en este PC…',
         apply:'Esperando la confirmación de Windows…', project:'Comprobando las fuentes del proyecto…',
       };
+      let resolvedApp:string|undefined;
+      const canAct=()=>currentSpeechTurn(turn)&&!State.paused&&!State.pendingApproval;
       const options=(cmd:DesktopCommand)=>({
+        resolvedApp(id:string){resolvedApp=id;},
         readAccess:controller.state.account?.authorization?.capabilities.desktopRead===true,
         projectAccess:controller.canSend&&canUseNovoProject(controller.state.account?.authorization,cmd),
         progress(step:DesktopStep){if(currentSpeechTurn(turn)){exchange.step=step;exchange.response=phases[step];
@@ -749,12 +814,15 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
           }
           draw();}},
       });
-      const result=plan?await executeDesktopPlan(Bridge,plan,()=>currentSpeechTurn(turn),()=>{
+      const result=plan?await executeDesktopPlan(Bridge,plan,canAct,()=>{
         localRequestId=crypto.randomUUID();return localRequestId;
       },options,(index,total)=>{if(currentSpeechTurn(turn)){exchange.response='Paso '+index+' de '+total;
           exchange.progress={labels:plan.map(describeDesktopStep),index:index-1};draw();}})
-        :await executeDesktopCommand(Bridge,command,()=>currentSpeechTurn(turn),localRequestId??undefined,options(command));
+        :await executeDesktopCommand(Bridge,command,canAct,localRequestId??undefined,options(command));
       if(!currentSpeechTurn(turn))return;
+      if(result.confirmed&&resolvedApp&&!result.windows?.length&&!result.image&&!result.elements)
+        dialogue.remember({kind:'app',id:resolvedApp});
+      else dialogue.clear();
       exchange.response=result.response;localWindows=result.windows??[];showControls(result.elements);localImage=result.image??null;
       if(command.action!=='open')localWindowAction=command.action;
       else if(command.afterOpen)localWindowAction=command.afterOpen;
@@ -818,7 +886,18 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
   async function submit(){if(dictation?.isListening){dictation.stop();return;}if(!input.value.trim()||!canSubmit()||localBusy)return;const text=input.value;
     const turn=++speechTurn;playback.stop();followLatest=true;
     review=null;target=undefined;retryVoice.hidden=true;voiceStatus.hidden=true;
-    const instant=quickCommand(text);
+    const intent=dialogue.interpret(text);
+    if(intent.close){
+      voiceDraft=false;input.value='';endSession();dialogue.clear();
+      localExchange={request:text,response:'De acuerdo. Conversación finalizada.'};draw();return;
+    }
+    if(intent.listen&&voiceDraft)enableSession();
+    if(intent.clarify||intent.listen&&!intent.prompt&&!intent.quick&&!intent.command&&!intent.sequence){
+      const speak=voiceDraft;voiceDraft=false;input.value='';
+      localExchange={request:text,response:intent.clarify??'Te escucho. ¿Qué hacemos?'};
+      draw();playback.readReply(speak);return;
+    }
+    const instant=intent.quick;
     if(quick && instant){
       if(State.paused || !speechAccount || controller.state.account?.revocationPending || controller.state.activeRequestId || State.pendingApproval)return;
       const speak=voiceDraft;voiceDraft=false;input.value='';
@@ -827,9 +906,18 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       const valid=()=>currentSpeechTurn(turn)&&State.mode==='expanded'&&!State.paused&&!State.pendingApproval;
       try{
         const response=await quick(instant,speechAccount,valid);
-        if(valid())localExchange={request:text,response};
+        if(valid()){dialogue.rememberQuick(instant);localExchange={request:text,response};}
       }catch{if(valid())localExchange={request:text,response:'No pude comprobar el resultado. Revisa la isla.'};}
       finally{localBusy=false;if(!disposed){draw();if(valid())playback.readReply(speak);onHeightChange();}}
+      return;
+    }
+    if(intent.sequence){
+      const speak=voiceDraft;voiceDraft=false;input.value='';
+      if(!controller.canControlDesktop||State.paused){
+        endSession();localExchange={request:text,response:'Necesito permiso de control de escritorio.'};draw();playback.readReply(speak);return;
+      }
+      speakLocalResult=speak;
+      await runDesktopCommand(text,intent.sequence[intent.sequence.length-1],turn,speak,intent.sequence);
       return;
     }
     const plan=parseDesktopPlan(text);
@@ -837,7 +925,8 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=plan;voiceDraft=false;input.value='';
       localExchange={request:text,response:'Revisa y autoriza los pasos. Novo se detendrá si la ventana o el resultado no se pueden confirmar.'};draw();return;
     }
-    if((!plan||!controller.canControlDesktop)&&!parseDesktopCommand(text)&&localControlIntent(text)){
+    if((!plan||!controller.canControlDesktop)&&!intent.command&&localControlIntent(text)){
+      endSession();
       cancelDesktop();
       localExchange={request:'Control local',response:'Indica el control y la app, por ejemplo «Pulsa Guardar en Editor». La solicitud se quedó en este PC.'};
       draw();return;
@@ -849,17 +938,24 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       voiceDraft=false;input.value='';
       localExchange={request:text,response:'Para proponer el plan, Novo web recibirá esta solicitud y los nombres de hasta 128 apps autorizadas. No se enviarán rutas, imágenes ni texto de tus ventanas.'};draw();return;
     }
-    const desktopCommand=parseDesktopCommand(text);
+    const desktopCommand=intent.command;
+    if(desktopCommand&&(!controller.canControlDesktop||State.paused)){
+      const speak=voiceDraft;voiceDraft=false;input.value='';endSession();dialogue.clear();
+      localExchange={request:text,response:'No ejecuté esa acción. Revisa el permiso de escritorio y que Novo esté activo.'};
+      draw();playback.readReply(speak);return;
+    }
     if(desktopCommand){const speakReply=voiceDraft;voiceDraft=false;speakLocalResult=speakReply;input.value='';void runDesktopCommand(text,desktopCommand,turn,speakReply);return;}
     localExchange=null;localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;
     const model=controller.state.models.find(m=>m.id===State.settings.novoChatModel)??controller.state.models.find(m=>m.id==='auto')??controller.state.models[0];
-    if(!model)return;
+    if(!model){endSession();return;}
+    dialogue.clear();
     const twinMode=Boolean(State.settings.novoTwinMode&&model.allowsTwinMode&&controller.state.account?.authorization?.capabilities.twinRead);
     const speakReply=voiceDraft;voiceDraft=false;
-    const sending=controller.send(text,model.id,twinMode);input.value='';Sound.play('send');await sending;
-    if(currentSpeechTurn(turn)){if(controller.state.error)Sound.play('error');else{Sound.play('finish');playback.readReply(speakReply);}input.focus();}}
+    const sending=controller.send(intent.prompt??text,model.id,twinMode);input.value='';Sound.play('send');await sending;
+    if(currentSpeechTurn(turn)){if(controller.state.error){endSession();Sound.play('error');}else{if(!State.voiceSession)Sound.play('finish');playback.readReply(speakReply);}if(!speakReply)input.focus();}}
   send.addEventListener('click',()=>void submit());
   function startVoiceDraft(source:'manual'|'wake'='manual'){
+    if(source==='manual')endSession();
     retryVoice.hidden=true;playback.stop();
     if(dictation?.isListening){dictation.stop();return;}
     if(State.settings.voiceInputMode==='cloud'&&!State.settings.voiceCloudConsent){
@@ -870,19 +966,30 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     }
     voiceStatus.hidden=true;delete voiceStatus.dataset.error;
     handsFree=source==='wake' && !input.value;
-    if(!dictation?.start(input.value,source))handsFree=false;
+    if(!dictation?.start(input.value,source)){handsFree=false;endSession();}
   }
   voiceButton.addEventListener('click', () => { handsFree=false; startVoiceDraft(); });
   const onWake = () => {
     if (!disposed && State.view === 'prompt' && !State.pendingApproval && !State.paused && !State.voiceSpeaking && !State.desktopChoiceOpen && !controller.state.activeRequestId && !localBusy && !dictation?.isListening) {
+      if(State.settings.voiceConversationEnabled&&!input.value)enableSession();
       startVoiceDraft('wake');
     }
   };
-  window.addEventListener(NOVO_WAKE_EVENT, onWake);
-  conversations.el.addEventListener('click',()=>{playback.stop();dictation?.cancel();});
-  input.addEventListener('input',()=>{handsFree=false;if(!dictation?.isListening){voiceStatus.hidden=true;retryVoice.hidden=true;}syncSend();});
+  function stopByVoice(){if(State.voiceSession)interrupt();}
+  const stopSessionWatch=State.subscribe(()=>{
+    if(!State.voiceSession||disposed)return;
+    if(State.paused||State.mode!=='expanded'||State.view!=='prompt'||State.pendingApproval||
+        State.settings.voiceInputMode!=='local'||State.settings.chatProvider==='codex')interrupt();
+  });
+  window.addEventListener(NOVO_STOP_EVENT,stopByVoice);
+  window.addEventListener(NOVO_WAKE_EVENT,onWake);
+  conversations.el.addEventListener('click',()=>{endSession();dialogue.clear();playback.stop();dictation?.cancel();});
+  input.addEventListener('input',()=>{if(State.voiceSession){endSession();playback.stop();}handsFree=false;if(!dictation?.isListening){voiceStatus.hidden=true;retryVoice.hidden=true;}syncSend();});
   input.addEventListener('keydown',event=>{const key=(event as KeyboardEvent).key;if(key==='Escape'&&dictation?.isListening){event.preventDefault();dictation.cancel();voiceStatus.hidden=true;delete voiceStatus.dataset.error;}else if(key==='Enter'){event.preventDefault();void submit();}event.stopPropagation();});
   function onEscape(event:KeyboardEvent){
+    if(event.key==='Escape'&&State.voiceSession&&!disposed){
+      event.preventDefault();event.stopPropagation();interrupt();return;
+    }
     if(event.key==='Escape'&&!localBusy&&State.desktopChoiceOpen&&!disposed&&State.view==='prompt'){
       event.preventDefault();event.stopPropagation();dismissChoice();return;
     }
@@ -890,10 +997,10 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     event.preventDefault();event.stopPropagation();cancelDesktop();void controller.cancel();
   }
   window.addEventListener('keydown',onEscape,true);
-  const stop=()=>{if(disposed)return;State.desktopChoiceOpen=false;window.removeEventListener('keydown',onEscape,true);cancelDesktop();disposed=true;State.voiceCaptureActive=false;State.voiceDraftBlocked=false;stopSettings?.();dictation?.dispose();playback.dispose();State.stateOverride=null;State.notify();controller.dispose();conversations.dispose();window.removeEventListener('beforeunload',stop);window.removeEventListener(NOVO_WAKE_EVENT,onWake);};
+  const stop=()=>{if(disposed)return;stopSessionWatch();endSession();window.removeEventListener(NOVO_STOP_EVENT,stopByVoice);State.desktopChoiceOpen=false;window.removeEventListener('keydown',onEscape,true);cancelDesktop();disposed=true;State.voiceCaptureActive=false;State.voiceDraftBlocked=false;stopSettings?.();dictation?.dispose();playback.dispose();State.stateOverride=null;State.notify();controller.dispose();conversations.dispose();window.removeEventListener('beforeunload',stop);window.removeEventListener(NOVO_WAKE_EVENT,onWake);};
   window.addEventListener('beforeunload',stop);
   void controller.loadAccount();
-  return {el,sync(){syncFile();syncBadge();if(State.view!=='prompt'){State.desktopChoiceOpen=false;cancelDesktop();localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;++speechTurn;playback.stop();dictation?.cancel();localExchange=null;draw();}},focus:()=>input.focus(),dispose:stop};
+  return {el,sync(){syncFile();syncBadge();if(State.view!=='prompt'){endSession();dialogue.clear();State.desktopChoiceOpen=false;cancelDesktop();localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;++speechTurn;playback.stop();dictation?.cancel();localExchange=null;draw();}},focus:()=>input.focus(),dispose:stop};
 }
 
 // Explicit legacy fixture/advanced adapter; never a fallback for Novo account errors.

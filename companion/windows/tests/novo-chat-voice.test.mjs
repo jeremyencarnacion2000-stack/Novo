@@ -421,3 +421,95 @@ test('the active focus clock and media use the local voice path without a chat, 
     assert.deepEqual(sent('media_control'),[{source:'player',action:'pause'}])
   } finally {view.dispose();desk.focus.dispose();internals.invoke=original;Object.assign(State,previous)}
 })
+
+test('conversation reopens capture only after speech finishes and stops at follow-up silence',async t=>{
+  const original=internals.invoke;
+  const previous={settings:State.settings,view:State.view,mode:State.mode,paused:State.paused,voiceSession:State.voiceSession};
+  t.mock.method(Sound,'play',()=>{});
+  const flush=(ms=10)=>new Promise(resolve=>setTimeout(resolve,ms));
+  calls.length=0;
+  State.settings={...DEFAULT_SETTINGS,voiceWakeEnabled:true,voiceInputMode:'local',voiceConversationEnabled:true};
+  State.mode='expanded';State.view='prompt';State.paused=false;State.voiceSession=false;
+  internals.invoke=async(cmd,args)=>{
+    const result=await original(cmd,args);
+    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:'test'},capabilities:{aiChat:true}}};
+    if(cmd==='novo_chat_models'||cmd==='novo_conversations')return [];
+    return result;
+  };
+  const seen=[];
+  const view=buildPrompt(()=>{},async cmd=>{seen.push(cmd);return 'Aquí tienes la agenda.';});
+  const sent=name=>calls.filter(([id])=>name===id).map(([,args])=>args);
+  const input=()=>sent('voice_input_start').at(-1).requestId;
+  view.el.querySelector('.chat-input').value='';
+  try{
+    await flush();
+    window.dispatchEvent(new Event(NOVO_WAKE_EVENT));await flush();
+    assert.equal(State.voiceSession,true);
+    const first=input();
+    emit('novo-voice-input',{requestId:first,state:'listening'});
+    emit('novo-voice-input',{requestId:first,state:'finished',text:'Qué tengo pendiente hoy'});
+    await flush();
+    assert.equal(seen[0]?.kind,'brief',JSON.stringify({draft:view.el.querySelector('.chat-input').value,session:State.voiceSession,blocked:State.voiceDraftBlocked,speaking:State.voiceSpeaking,last:calls.slice(-5).map(c=>c[0])}));
+    const speech=sent('voice_speak').at(-1);
+    assert.equal(speech.text,'Aquí tienes la agenda.');
+    await flush(400);
+    assert.equal(sent('voice_input_start').length,1);
+    emit('novo-speech-state',{requestId:speech.requestId,state:'finished'});
+    await flush(420);
+    assert.notEqual(input(),first);
+    assert.equal(sent('voice_input_start').length,2);
+    emit('novo-voice-input',{requestId:input(),state:'finished',text:'Y mañana'});
+    await flush();
+    assert.equal(seen[1].kind,'tomorrow');
+    emit('novo-speech-state',{requestId:sent('voice_speak').at(-1).requestId,state:'finished'});
+    await flush(420);
+    emit('novo-voice-input',{requestId:input(),state:'error',code:'no_speech'});
+    await flush();
+    assert.equal(State.voiceSession,false);
+    assert.equal(sent('voice_input_start').length,3);
+    assert.equal(view.el.querySelector('.chat-input').value,'');
+  }finally{view.dispose();internals.invoke=original;Object.assign(State,previous);}
+});
+
+test('hands-free window follow-ups use a verified app identity; stop cancels the remaining native sequence',async t=>{
+  const {NOVO_STOP_EVENT}=await import('../src/island/voice-wake.ts');
+  const original=internals.invoke;
+  const previous={settings:State.settings,view:State.view,mode:State.mode,paused:State.paused,voiceSession:State.voiceSession};
+  t.mock.method(Sound,'play',()=>{});
+  const flush=(ms=10)=>new Promise(resolve=>setTimeout(resolve,ms));
+  calls.length=0;
+  State.settings={...DEFAULT_SETTINGS,voiceWakeEnabled:true,voiceInputMode:'local',voiceConversationEnabled:true};
+  State.mode='expanded';State.view='prompt';State.paused=false;State.voiceSession=false;
+  let delayed,hold=false;
+  const app={id:'installed-editor-1',name:'Editor',available:true,canOpen:true,canControl:true};
+  internals.invoke=async(cmd,args)=>{
+    const result=await original(cmd,args);
+    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:'test'},capabilities:{aiChat:true,desktopControl:true}}};
+    if(cmd==='novo_chat_models'||cmd==='novo_conversations')return [];
+    if(cmd==='desktop_app_catalog')return [app,{id:'calc',name:'Calculadora',available:true,canOpen:true,canControl:true}];
+    if(cmd==='desktop_app_open')return hold?new Promise(resolve=>{delayed=resolve;}):{kind:'opened'};
+    if(cmd==='desktop_app_windows')return [{appId:app.id,id:'window',title:'Editor',maximized:false,minimized:false}];
+    return result;
+  };
+  const view=buildPrompt(()=>{});
+  const sent=name=>calls.filter(([id])=>name===id).map(([,args])=>args);
+  const say=text=>emit('novo-voice-input',{requestId:sent('voice_input_start').at(-1).requestId,state:'finished',text});
+  const follow=async()=>{emit('novo-speech-state',{requestId:sent('voice_speak').at(-1).requestId,state:'finished'});await flush(420);};
+  view.el.querySelector('.chat-input').value='';
+  try{
+    await flush();window.dispatchEvent(new Event(NOVO_WAKE_EVENT));await flush();
+    say('¿Puedes abrir Editor?');await flush();
+    assert.equal(sent('desktop_app_open').length,1);
+    await follow();say('Ahora maximízalo');await flush();
+    assert.equal(sent('desktop_window_action').length,1);
+    assert.equal(sent('desktop_app_windows').at(-1).appId,app.id);
+    await follow();hold=true;say('Abre Editor y abre Calculadora');await flush();
+    assert.equal(sent('desktop_app_open').length,2);
+    assert.ok(delayed);
+    window.dispatchEvent(new Event(NOVO_STOP_EVENT));await flush();
+    assert.equal(State.voiceSession,false);
+    assert.equal(sent('desktop_action_cancel').length,1);
+    delayed({kind:'opened'});await flush();
+    assert.equal(sent('desktop_app_open').length,2);
+  }finally{delayed?.({kind:'opened'});view.dispose();internals.invoke=original;Object.assign(State,previous);}
+});

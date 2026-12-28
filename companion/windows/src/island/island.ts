@@ -133,7 +133,7 @@ export class Island {
     let held = false;
     State.subscribe(() => {
       const hold = State.mode === 'expanded' && (State.editingAgenda ||
-        (State.view === 'prompt' && (State.voiceCaptureActive || State.voiceSpeaking || State.voiceDraftBlocked || State.desktopChoiceOpen)));
+        (State.view === 'prompt' && (State.voiceSession || State.voiceCaptureActive || State.voiceSpeaking || State.voiceDraftBlocked || State.desktopChoiceOpen)));
       if (held !== hold) {
         held = hold;
         this.fsm.pinned = hold || State.isPinned;

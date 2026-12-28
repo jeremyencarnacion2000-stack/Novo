@@ -1,4 +1,4 @@
-param([string] $ProbeWave)
+param([string] $ProbeWave, [switch] $StopOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $available = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
@@ -12,6 +12,10 @@ try {
     $grammar = [System.Speech.Recognition.GrammarBuilder]::new()
     $grammar.Culture = $recognizer.Culture
     $phrases = [System.Speech.Recognition.Choices]::new([string[]]@('Novo', 'nuevo', 'novio', 'Nova', 'November', 'Hello'))
+    # While speaking, recognize cancellation only. This path cannot produce commands.
+    if ($StopOnly) {
+        $phrases = [System.Speech.Recognition.Choices]::new([string[]]@('Novo para', 'Novo silencio', 'Novo cancela'))
+    }
     $grammar.Append($phrases)
     $engine.LoadGrammar([System.Speech.Recognition.Grammar]::new($grammar))
     if ($ProbeWave) { $engine.SetInputToWaveFile($ProbeWave) }
@@ -25,7 +29,8 @@ try {
         if ($ProbeWave -and $result) {
             [Console]::Error.WriteLine(('recognized={0} confidence={1:F3}' -f $result.Text, $result.Confidence))
         }
-        if ($result -and $result.Text -ieq 'Novo' -and $result.Confidence -ge 0.915) {
+        $matched = if ($StopOnly) { $result.Text -in @('Novo para', 'Novo silencio', 'Novo cancela') } else { $result.Text -ieq 'Novo' }
+        if ($result -and $matched -and $result.Confidence -ge 0.915) {
             [Console]::Write('novo')
             break
         }

@@ -95,6 +95,7 @@ const followUps:Record<string,DesktopWindowAction>={
 };
 export type DesktopStep='catalog'|'launch'|'windows'|'apply'|'project';
 interface DesktopOptions {
+  resolvedApp?:(id:string)=>void;
   projectAccess?:boolean;
   readAccess?:boolean;
   progress?:(step:DesktopStep)=>void;
@@ -191,6 +192,7 @@ export async function executeDesktopCommand(api:DesktopApi,command:DesktopComman
   const app=matches[0];
   if(!app.available)return {response:'Esa app no está instalada en este PC.'};
   if(command.action==='open'?(!app.canOpen||(command.afterOpen&&!app.canControl)):!app.canControl)return {response:'Esta acción está excluida para esa app. Puedes cambiarla en Configuración → Asistente.'};
+  options.resolvedApp?.(app.id);
   if(command.action==='inspect'||command.action==='capture'){
     if(!app.canRead||!options.readAccess)return {response:'Para inspeccionar esta app, habilita la lectura y el control en Configuración → Asistente y en los permisos de la cuenta.'};
     if(!requestId)return {response:'No se inició la inspección.'};
@@ -290,7 +292,7 @@ export async function executeDesktopPlan(api:DesktopApi,commands:DesktopCommand[
     // No automatic continuation after ambiguous targets, stale observations,
     // unverified OS state, or failed web-project context.
     if(!result.confirmed||result.windows?.length||index===ids.length-1){
-      return {...result,...(index<ids.length-1?{windows:undefined,elements:undefined,image:undefined,continuation:undefined}:{}),response:receipts.join(' ')+(index<ids.length-1?' Detuve los pasos restantes.':'')};
+      return {...result,...(index<ids.length-1?{confirmed:false,windows:undefined,elements:undefined,image:undefined,continuation:undefined}:{}),response:receipts.join(' ')+(index<ids.length-1?' Detuve los pasos restantes.':'')};
     }
   }
   return {response:receipts.join(' '),confirmed:true};
