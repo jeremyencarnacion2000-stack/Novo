@@ -601,6 +601,10 @@ mod native {
                                             v.id == voice_id
                                         }
                                     })
+                                    // An automatic voice must still work on an English Windows install.
+                                    .or_else(|| if voice_id.is_empty() || voice_id.starts_with("kokoro:") {
+                                        choices.first()
+                                    } else { None })
                                     .ok_or(if voice_id.is_empty() {
                                         "spanish_voice_missing"
                                     } else {

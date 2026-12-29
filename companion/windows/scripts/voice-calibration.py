@@ -89,13 +89,14 @@ def verify_resources(resources, lock):
                 raise ValueError('Voice resource integrity mismatch')
 
 
+# Windows DWORD is 32-bit even when the host running offline tests uses LP64.
 class Memory(c.Structure):
-    _fields_ = [('length', w.DWORD), ('load', w.DWORD)] + [(name, c.c_ulonglong) for name in
+    _fields_ = [('length', c.c_uint32), ('load', c.c_uint32)] + [(name, c.c_ulonglong) for name in
         ('total', 'available', 'page_total', 'page_available', 'virtual_total', 'virtual_available', 'extended')]
 
 
 class ProcessMemory(c.Structure):
-    _fields_ = [('size', w.DWORD), ('faults', w.DWORD)] + [(name, c.c_size_t) for name in
+    _fields_ = [('size', c.c_uint32), ('faults', c.c_uint32)] + [(name, c.c_size_t) for name in
         ('peak_ws', 'ws', 'peak_paged', 'paged', 'peak_nonpaged', 'nonpaged', 'pagefile', 'peak_pagefile')]
 
 

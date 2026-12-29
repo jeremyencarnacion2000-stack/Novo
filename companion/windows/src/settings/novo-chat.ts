@@ -3,6 +3,7 @@ import { accountLabel } from '../core/novo-chat';
 import { runtimeLabel } from '../core/project-work';
 import type { Settings } from '../core/state';
 import { h, clear } from '../views/dom';
+import { voiceCheck } from './voice-check';
 import { t } from '../i18n/i18n';
 
 /** Account chat preferences belong in a full window, never over the messages. */
@@ -24,13 +25,34 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
   const languageHelp=h('p',{id:'novo-local-dictation-language-help',class:'hint',text:t("Automatic language detection can take longer. If you dictate in Spanish, choose Español to skip that detection. Your transcript stays in the draft until you send it.")});
   const localLanguage=h('div',{hidden:inputMode.value!=='local'},h('div',{class:'row'},h('label',{text:t('Idioma del dictado local')}),inputLanguage),languageHelp);
   const cloudConsent=h('div',{hidden:inputMode.value!=='cloud'},h('label',{class:'row'},voiceConsent,h('span',{text:t('Allow')})),h('p',{class:'hint',text:t('The speech service may process audio outside Novo. Novo receives only the text you send.')}));
+  const diagnostics=voiceCheck(settings);
+  const codexVoice=h('input',{type:'checkbox',checked:settings.voiceCodexEnabled,'aria-label':'Voz con Codex'});
+  const codexOpt=h('div',{},h('label',{class:'row'},codexVoice,h('span',{text:'Permitir enviar por voz a Codex'})),
+    h('p',{class:'hint',text:'Con Codex seleccionado, las frases de manos libres se envían a tu sesión de Codex. El control de Windows y el Twin requieren Cuenta Novo.'}));
+  codexVoice.addEventListener('change',()=>{
+    const previous=settings.voiceCodexEnabled;settings.voiceCodexEnabled=codexVoice.checked;syncVoiceOptions();
+    void save().catch(()=>{settings.voiceCodexEnabled=previous;codexVoice.checked=previous;syncVoiceOptions();failure();});
+  });
   const dialogue=h('input',{type:'checkbox',checked:settings.voiceConversationEnabled,'aria-label':'Conversación continua'});
   dialogue.addEventListener('change',()=>{
-    const previous=settings.voiceConversationEnabled;settings.voiceConversationEnabled=dialogue.checked;
-    void save().catch(()=>{settings.voiceConversationEnabled=previous;dialogue.checked=previous;failure();});
+    const previous=settings.voiceConversationEnabled,wasAwake=settings.voiceWakeEnabled;
+    settings.voiceConversationEnabled=dialogue.checked;
+    if(dialogue.checked){settings.voiceWakeEnabled=true;wake.checked=true;}
+    syncVoiceOptions();
+    void save().catch(()=>{settings.voiceConversationEnabled=previous;settings.voiceWakeEnabled=wasAwake;syncVoiceOptions();failure();});
   });
   const spokenReplies=h('input',{type:'checkbox',checked:settings.voiceSpokenReplies,'aria-label':t("Read replies aloud")});
   const wake=h('input',{type:'checkbox',checked:settings.voiceWakeEnabled,disabled:inputMode.value!=='local','aria-label':'Activar al decir Novo'});
+  function syncVoiceOptions(){
+    diagnostics.cancel();
+    codexOpt.hidden=settings.chatProvider!=='codex';
+    codexVoice.disabled=settings.voiceInputMode!=='local';
+    const available=settings.voiceInputMode==='local'&&(settings.chatProvider!=='codex'||settings.voiceCodexEnabled);
+    wake.disabled=!available;dialogue.disabled=!available;
+    wake.checked=!!settings.voiceWakeEnabled;
+    dialogue.checked=!!settings.voiceConversationEnabled&&!!settings.voiceWakeEnabled;
+  }
+  syncVoiceOptions();
   const localVoice=h('select',{'aria-label':'Voz de Novo'},h('option',{value:'',text:t("Spanish (automatic)")}));
   const localVoiceStatus=h('p',{class:'hint',role:'status',text:t("Audio is generated on this PC.")});
   const folderList=h('div',{class:'novo-settings-folders'});
@@ -93,7 +115,10 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
       model.disabled=!models.length;
     }catch{if(!disposed&&attempt===generation)status.textContent=t('No se pudo verificar la cuenta.');}
   }
-  source.addEventListener('change',()=>{settings.chatProvider=source.value==='codex'?'codex':'anthropic';void save().then(verify).catch(failure);});
+  source.addEventListener('change',()=>{
+    const previous=settings.chatProvider;settings.chatProvider=source.value==='codex'?'codex':'anthropic';syncVoiceOptions();
+    void save().then(verify).catch(()=>{settings.chatProvider=previous;source.value=previous==='codex'?'codex':'novo';syncVoiceOptions();failure();});
+  });
   model.addEventListener('change',()=>{settings.novoChatModel=model.value;void save().catch(failure);});
   twin.addEventListener('change',()=>{settings.novoTwinMode=twin.checked;void save().catch(failure);});
   connections.addEventListener('change',()=>{settings.novoLocalConnections=connections.checked;void save().catch(failure);});
@@ -106,8 +131,8 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
     settings.voiceInputMode=inputMode.value==='cloud'?'cloud':inputMode.value==='off'?'off':'local';
     cloudConsent.hidden=settings.voiceInputMode!=='cloud';
     localLanguage.hidden=settings.voiceInputMode!=='local';
-    wake.disabled=settings.voiceInputMode!=='local';
-    void save().catch(()=>{settings.voiceInputMode=previous;inputMode.value=previous;cloudConsent.hidden=previous!=='cloud';localLanguage.hidden=previous!=='local';wake.disabled=previous!=='local';failure();});
+    syncVoiceOptions();
+    void save().catch(()=>{settings.voiceInputMode=previous;inputMode.value=previous;cloudConsent.hidden=previous!=='cloud';localLanguage.hidden=previous!=='local';syncVoiceOptions();failure();});
   });
   inputLanguage.addEventListener('change',()=>{
     const previous=settings.voiceInputLanguage;settings.voiceInputLanguage=inputLanguage.value==='es'?'es':inputLanguage.value==='en'?'en':'auto';
@@ -118,11 +143,11 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
     void save().catch(()=>{settings.voiceSpokenReplies=previous;spokenReplies.checked=previous;failure();});
   });
   wake.addEventListener('change',()=>{
-    const previous=settings.voiceWakeEnabled;settings.voiceWakeEnabled=wake.checked;
-    void save().catch(()=>{settings.voiceWakeEnabled=previous;wake.checked=previous;failure();});
+    const previous=settings.voiceWakeEnabled;settings.voiceWakeEnabled=wake.checked;syncVoiceOptions();
+    void save().catch(()=>{settings.voiceWakeEnabled=previous;syncVoiceOptions();failure();});
   });
   localVoice.addEventListener('change',()=>{
-    const previous=settings.voiceLocalVoiceId;settings.voiceLocalVoiceId=localVoice.value;
+    const previous=settings.voiceLocalVoiceId;settings.voiceLocalVoiceId=localVoice.value;diagnostics.cancel();
     void save().catch(()=>{settings.voiceLocalVoiceId=previous;localVoice.value=previous;failure();});
   });
   const pick=h('button',{type:'button',text:t('Elegir carpetas')});
@@ -133,11 +158,11 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
   const section=h('section',{class:'novo-chat-preferences'},h('h2',{text:t('Tu asistente Novo')}),
     h('h2',{text:t('Voz y privacidad')}),
     h('div',{class:'row'},h('label',{text:t("Voice input")}),inputMode),
-    localLanguage,
+    localLanguage,codexOpt,diagnostics.el,
     h('label',{class:'row'},wake,h('span',{text:'Activar al decir «Novo»'})),
-    h('p',{class:'hint',text:'Con Cuenta Novo y voz local, di «Novo» y espera el tono. Tu frase se envía automáticamente al terminar y Novo responde en voz alta. El botón del micrófono solo dicta un borrador.'}),
+    h('p',{class:'hint',text:'Di «Novo» y espera el tono. Con Cuenta Novo y voz local, tu petición se envía al terminar de hablar. El micrófono manual solo escribe un borrador.'}),
     h('label',{class:'row'},dialogue,h('span',{text:'Conversación continua al decir «Novo»'})),
-    h('p',{class:'hint',text:'Con voz local y activación por nombre, Novo vuelve a escuchar hasta 8 segundos después de cada respuesta. Las frases claras se envían solas. Di «Eso es todo» o pulsa Finalizar para cerrar. El micrófono manual solo dicta.'}),
+    h('p',{class:'hint',text:'Al activarla, Novo escucha su nombre y acepta «Novo, abre el editor» de corrido en equipos compatibles. Tras cada respuesta espera hasta 8 segundos. Di «Eso es todo» o pulsa Finalizar para cerrar.'}),
     h('p',{class:'hint',text:t("Local dictation starts only when you press the microphone. Review the text before sending. Audio stays on this PC; low memory stops recognition.")}),cloudConsent,
     h('label',{class:'row'},spokenReplies,h('span',{text:t("Read replies aloud")})),
     h('div',{class:'row'},h('label',{text:'Voz de Novo'}),localVoice),localVoiceStatus,
@@ -162,10 +187,10 @@ export function novoChatSection(settings:Settings, save:()=>Promise<void>):{el:H
     if(novoVoices.childElementCount)localVoice.append(novoVoices);
     if(windowsVoices.childElementCount)localVoice.append(windowsVoices);
     localVoice.value=voices.some(voice=>voice.id===settings.voiceLocalVoiceId)?settings.voiceLocalVoiceId:'';
-    if(!voices.some(voice=>voice.spanish)&&!settings.voiceLocalVoiceId)localVoiceStatus.textContent=t("No local Spanish voice. Install one in Windows Settings → Time & language → Speech.");
+    if(!voices.some(voice=>voice.spanish)&&!settings.voiceLocalVoiceId)localVoiceStatus.textContent=voices.length?'Se usará una voz disponible de Windows. Para mejorar la pronunciación, instala una voz en español.':t("No local Spanish voice. Install one in Windows Settings → Time & language → Speech.");
   }).catch(()=>{if(disposed)return;localVoice.disabled=true;localVoiceStatus.textContent=t("Local speech is unavailable. Check your Windows voice settings.");});
   void Bridge.desktopAppCatalog().then(items=>{if(!disposed)drawDesktopApps(items);}).catch(()=>{if(!disposed)desktopStatus.textContent=t('No se pudo consultar la lista local de apps.');});
   void Bridge.projectWorkRuntimes().then(items=>{if(disposed)return;clear(runtimes);for(const item of items)runtimes.append(h('p',{text:runtimeLabel(item)}));}).catch(()=>{if(!disposed)runtimes.textContent=t('No se pudieron verificar las capacidades de este PC.');});
   void onEvent('novo-account-changed',()=>void verify()).then(stop=>{if(disposed)stop();else unsubscribe=stop;});
-  return {el:section,dispose:()=>{disposed=true;++generation;unsubscribe?.();}};
+  return {el:section,dispose:()=>{disposed=true;++generation;diagnostics.dispose();unsubscribe?.();}};
 }

@@ -12,9 +12,11 @@ export function registerVoiceWake(openChat: () => void) {
   let retry: ReturnType<typeof setTimeout> | undefined
   let stopped = false
   let stopOnly = false
+  let combined = false
+  let provider = ''
 
   const available = () => !stopped && State.settings.voiceWakeEnabled
-    && State.settings.voiceInputMode === 'local' && State.settings.chatProvider !== 'codex'
+    && State.settings.voiceInputMode === 'local' && (State.settings.chatProvider !== 'codex'||State.settings.voiceCodexEnabled)
     && !State.paused && !State.editingAgenda && (State.mode !== 'expanded' || ['prompt','empty','overview','glance','focus'].includes(State.view)) && !State.pendingApproval
     && !State.voiceCaptureActive && !State.desktopChoiceOpen
   const interruptible = () => State.voiceSession && State.mode==='expanded' && State.view==='prompt'
@@ -23,7 +25,7 @@ export function registerVoiceWake(openChat: () => void) {
     && State.stateOverride !== 'working'
     && State.stateOverride !== 'listening' && State.stateOverride !== 'thinking'))
   function sync() {
-    if (!enabled() || (pending && stopOnly!==interruptible())) {
+    if (!enabled() || (pending && (provider!==State.settings.chatProvider || stopOnly!==interruptible() || combined!==!!State.settings.voiceConversationEnabled))) {
       clearTimeout(retry)
       retry = undefined
       const cancelled = pending
@@ -48,9 +50,11 @@ export function registerVoiceWake(openChat: () => void) {
     const id = crypto.randomUUID()
     pending = id
     const interrupt = interruptible()
+    provider=State.settings.chatProvider
     stopOnly = interrupt
+    combined = !!State.settings.voiceConversationEnabled
     const completion = Bridge.voiceWakeWait(id,interrupt).then(detected => {
-      if (!detected || !enabled() || pending !== id || interrupt!==interruptible()) return
+      if (State.settings.chatProvider!==provider || (detected!==true && detected!=='phrase') || !enabled() || pending !== id || interrupt!==interruptible()) return
       // The positive wait has already released the native microphone.
       pending = null
       pendingDone = null
@@ -62,7 +66,8 @@ export function registerVoiceWake(openChat: () => void) {
       if (State.mode !== 'expanded' || State.view !== 'prompt') openChat()
       if (enabled() && State.mode === 'expanded' && State.view === 'prompt'
         && State.settings.voiceWakeEnabled && State.settings.voiceInputMode === 'local') {
-        window.dispatchEvent(new Event(NOVO_WAKE_EVENT))
+        if(detected==='phrase'&&!combined)return
+        window.dispatchEvent(new CustomEvent(NOVO_WAKE_EVENT,{detail:detected==='phrase'?id:null}))
       }
     }).catch(() => {
       if (pending === id && enabled()) retry = setTimeout(() => { retry = undefined; sync() }, 8_000)

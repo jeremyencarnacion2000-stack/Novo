@@ -1,4 +1,4 @@
-import { parseDesktopCommand, type DesktopCommand, type DesktopWindowAction } from './desktop-command'
+import { localControlIntent, parseDesktopCommand, type DesktopCommand, type DesktopWindowAction } from './desktop-command'
 import { quickCommand, type QuickCommand } from './quick-command'
 
 type Topic = {kind:'app'; id:string}|{kind:'focus'|'media'|'agenda'}
@@ -7,6 +7,7 @@ export interface Intent {
   command?:DesktopCommand
   sequence?:DesktopCommand[]
   clarify?:string
+  planGoal?:string
   listen?:boolean
   prompt?:string
   close?:boolean
@@ -20,7 +21,7 @@ function request(raw:string){
     .replace(/^(?:y ahora|ahora|despu[eé]s|entonces|luego|por favor)[, ]+/iu,'')
     .replace(/^(?:(?:me )?(?:puedes|podr[ií]as)|(?:quiero|necesito|me gustar[ií]a) que(?: me)?|hazme el favor de)\s+/iu,'')
     .replace(/^(?:por favor|me)[, ]+/iu,'').replace(/,?\s+por (?:favor|fa)$/iu,'').trim()
-    .replace(/^(?:abras|abrirme|abrir|[aá]breme)\s+/iu,'abre ')
+    .replace(/^(?:abres|abras|abrirme|abrir|[aá]breme)\s+/iu,'abre ')
     .replace(/^(?:minimices|minimizarme|minimizar)\s+/iu,'minimiza ')
     .replace(/^(?:maximices|maximizarme|maximizar)\s+/iu,'maximiza ')
     .replace(/^(?:restaures|restaurarme|restaurar)\s+/iu,'restaura ')
@@ -28,6 +29,13 @@ function request(raw:string){
     .replace(/^(?:pongas|poner|ponerme|ponme)\s+/iu,'pon ')
     .replace(/^(?:pauses|pausar|pausarme)\s+/iu,'pausa ')
     .replace(/^(?:reanudes|reanudar)\s+/iu,'reanuda ')
+    .replace(/^(?:pulsar|pulses)\s+/iu,'pulsa ')
+    .replace(/^(?:presionar|presiones)\s+/iu,'presiona ')
+    .replace(/^(?:hacer|hagas) clic[k]? en\s+/iu,'haz clic en ')
+    .replace(/^(?:seleccionar|selecciones)\s+/iu,'selecciona ')
+    .replace(/^(?:escribir|escribas)\s+/iu,'escribe ')
+    .replace(/^(?:capturar|captur[aá]me|captures|toma una captura de)\s+/iu,'captura ')
+    .replace(/^(?:inspeccionar|inspecciones|mu[eé]strame los controles de)\s+/iu,'inspecciona ')
     .replace(/^(?:apagar|apagues)\s+/iu,'apaga ').replace(/^(?:encender|enciendas)\s+/iu,'enciende ')
     .replace(/^(?:activar|actives)\s+/iu,'activa ').replace(/^(?:desactivar|desactives)\s+/iu,'desactiva ')
     .replace(/^(?:dime|decirme|digas)\s+(?=(?:qu[eé]|cu[aá]nt|cu[aá]l))/iu,'')
@@ -76,7 +84,13 @@ function simple(s:string,topic?:Topic):Intent{
       if(timer)return {quick:timer}
     }
   }
-  return desktop(s,topic?.kind==='app'?topic.id:undefined)
+  const intent=desktop(s,topic?.kind==='app'?topic.id:undefined)
+  if(intent.command||intent.clarify)return intent
+  if(localControlIntent(s)||/^escribe\s/iu.test(s))
+    return {clarify:'Indica el control y la app. Para escribir, pon el texto entre comillas. La solicitud se quedó en este PC.'}
+  if(/^(?:organiza|organizar|prepara|preparar|ordena|acomoda|distribuye) (?:mi |mis |el |las )?(?:escritorio|ventanas|espacio de trabajo|aplicaciones)(?: |$)/.test(normalized))
+    return {planGoal:s}
+  return {}
 }
 
 export class Dialogue {
@@ -102,6 +116,8 @@ export class Dialogue {
     if(/^(?:eso es todo|gracias eso es todo|termina la conversacion|deja de escuchar|fin de la conversacion|hasta luego|silencio|para|cancela|cancelar|nada mas|listo,? gracias)$/.test(normalized))
       return {close:true}
     if(/^(?:no |nunca |evita |sin |si |cuando |como |que pasa si )/.test(normalized)&&!/^como (?:va|esta) /.test(normalized))return {}
+    // Preserve explicit plan consent and never treat text inside a plan as a direct request.
+    if(/^(?:planifica|planificar|plan|secuencia)[: ]/.test(normalized))return {}
     // Only directly requested, reversible window steps can skip plan review.
     const parts=text.split(/\s*(?:,?\s+y(?: luego| despues| después)?\s+|,\s*(?:luego |despu[eé]s )?|;\s*|\.\s+)(?=(?:abre|abrir|enfoca|minim[ií]za|maxim[ií]za|rest[aá]ura|trae|ponl|ahora |cambia a ))/iu)
     if(parts.length>1&&!/["“”«»]/.test(text)){

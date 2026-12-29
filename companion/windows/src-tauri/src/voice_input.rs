@@ -1,4 +1,6 @@
 use serde_json::Value;
+#[cfg(any(windows, test))]
+pub(crate) mod phrase;
 
 const MAX_SAMPLES: usize = 16_000 * 20;
 const MEMORY_FLOOR: u64 = 512 * 1024 * 1024;
@@ -110,6 +112,7 @@ struct SignalGate {
     voiced: usize,
     quiet: usize,
     floor: Option<f64>,
+    startup_zeros: usize,
 }
 impl SignalGate {
     fn push(&mut self, samples: &[i16]) -> bool {
@@ -117,6 +120,12 @@ impl SignalGate {
             return false;
         }
         let level = rms(samples);
+        // Some audio drivers deliver empty buffers while waking up. Do not pin
+        // the acoustic floor to digital zero before the first live frame.
+        if self.recent.is_empty() && level == 0.0 && self.startup_zeros < 8000 {
+            self.startup_zeros += samples.len();
+            return false;
+        }
         self.recent.push_back((level, samples.len()));
         if self.recent.len() > 30 {
             self.recent.pop_front();
@@ -219,6 +228,26 @@ fn adapts_to_steady_noise_and_preserves_quiet_or_immediate_speech() {
     gate.push(&[20; 1600]);
     assert!(gate.has_speech());
 }
+#[test]
+fn silent_driver_start_does_not_make_a_fan_sound_like_a_command() {
+    let mut gate = SignalGate::default();
+    for _ in 0..5 {
+        gate.push(&[0; 1600]);
+    }
+    for _ in 0..40 {
+        gate.push(&[650; 1600]);
+    }
+    assert!(!gate.has_speech());
+    for _ in 0..5 {
+        gate.push(&[1800; 1600]);
+    }
+    assert!(gate.has_speech());
+    for _ in 0..11 {
+        assert!(!gate.push(&[650; 1600]));
+    }
+    assert!(gate.push(&[650; 1600]));
+}
+
 #[cfg(test)]
 #[test]
 fn recovery_is_bounded_and_does_not_amplify_silence() {
@@ -237,19 +266,84 @@ fn recovery_is_bounded_and_does_not_amplify_silence() {
 #[cfg(windows)]
 mod native;
 
+/// Settings diagnostics. Never opens the microphone or changes an account or model.
 #[tauri::command]
-pub async fn voice_input_start(app: tauri::AppHandle, request_id: String) -> Result<(), String> {
+pub async fn voice_check(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("speech_unavailable".into())
+    }
+    #[cfg(windows)]
+    {
+        use tauri::{path::BaseDirectory, Manager};
+        tauri::async_runtime::spawn_blocking(move || {
+            let microphone = unsafe { windows::Win32::Media::Audio::waveInGetNumDevs() > 0 };
+            let resources = native::resources(&app).is_ok();
+            let memory = memory_ready(native::available_memory());
+            let mut activation = "unavailable";
+            if let (Some(windir), Ok(script)) = (
+                std::env::var_os("WINDIR"),
+                app.path()
+                    .resolve("voice-tools/wake.ps1", BaseDirectory::Resource),
+            ) {
+                let exe = std::path::PathBuf::from(windir)
+                    .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+                let args = [
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                ]
+                .into_iter()
+                .map(String::from)
+                .chain([script.to_string_lossy().into_owned(), "-CheckOnly".into()])
+                .collect::<Vec<_>>();
+                if let Ok(result) = crate::project_work::process::capture(&exe, &args, None, 12, 32)
+                {
+                    if result.success {
+                        activation = match result.bytes.as_slice() {
+                            b"phrase" => "phrase",
+                            b"wake" => "wake",
+                            _ => "unavailable",
+                        };
+                    }
+                }
+            }
+            serde_json::json!({"microphone":microphone, "resources":resources,
+                "memory":memory, "activation":activation})
+        })
+        .await
+        .map_err(|_| "speech_unavailable".to_string())
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn input_active() -> bool {
+    native::active()
+}
+
+#[tauri::command]
+pub async fn voice_input_start(
+    app: tauri::AppHandle,
+    request_id: String,
+    wake_id: Option<String>,
+) -> Result<(), String> {
     if uuid::Uuid::parse_str(&request_id).is_err() {
         return Err("invalid_speech_request".into());
     }
     #[cfg(windows)]
     {
         crate::voice_wake::release_microphone().await?;
-        native::start(app, request_id)
+        let clip = wake_id
+            .map(|id| crate::voice_wake::take_phrase(&app, &id))
+            .transpose()?;
+        native::start(app, request_id, clip)
     }
     #[cfg(not(windows))]
     {
-        let _ = app;
+        let _ = (app, wake_id);
         Err("speech_unavailable".into())
     }
 }

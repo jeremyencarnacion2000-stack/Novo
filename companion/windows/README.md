@@ -1,8 +1,18 @@
 # Novo Companion para Windows
 
-Versión de Windows **0.2.22**.
+Versión de Windows **0.2.23**.
 
 [Instalador anterior de la versión 0.2.15](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15-setup.exe) · [Alternativa MSI](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15.msi)
+
+## Novedades de 0.2.23
+
+1. En Configuración → Asistente → Voz y privacidad, selecciona la entrada local y comprueba el equipo con **Verificar voz**. **Probar micrófono** muestra una transcripción local y **Escuchar voz** lee una frase de prueba. Ninguna prueba envía frases al chat ni ejecuta acciones.
+2. Al activar **Conversación continua al decir «Novo»** se habilita también la activación por nombre. En Windows con gramática de dictado compatible, prueba «Novo, abre Bloc de notas» de corrido. Si solo está disponible la activación simple, espera el tono después del nombre. En el chat de Cuenta Novo también puedes pulsar Conversar. El botón de micrófono sigue preparando un borrador editable.
+3. Espera a que Novo termine y di «Ahora maximízalo». Para detenerlo, di «Eso es todo» en tu turno o pulsa Finalizar. Cuando la activación por nombre está habilitada se mantienen las vías de interrupción «Novo silencio» y «Novo cancela» durante la respuesta. No es audio simultáneo de voz libre.
+4. Usa «Organiza mi escritorio para estudiar» para solicitar un plan. La isla explica qué datos necesitará y espera tu autorización antes de consultar a la IA. Las acciones sensibles siguen exigiendo revisión. Los controles de una aplicación deben estar visibles, ser identificables y tener permisos suficientes.
+5. Si seleccionas ChatGPT Codex, activa **Permitir enviar por voz a Codex** solo si deseas enviarle transcripciones de manos libres. Ese permiso comienza desactivado. Codex mantiene una sesión independiente. Las operaciones de Windows, las herramientas del Twin y la agenda siguen en Cuenta Novo.
+
+La gramática de Windows entrega el audio de la petición al mismo motor local de Whisper y Silero. Una discrepancia de reconocimiento no inicia una acción. Si una frase resulta dudosa en una sesión continua, Novo pide repetirla una vez. El resultado en un micrófono real depende del idioma instalado, la acústica, el hardware y el modelo local.
 
 ## Novedades de 0.2.22
 
