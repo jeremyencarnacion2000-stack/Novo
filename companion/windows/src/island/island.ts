@@ -130,8 +130,14 @@ export class Island {
       this.fsm.greetComplete();
       this.onGreetingDone?.();
     };
+    this.fsm.keepCompact = State.focusPhase === 'running' || State.focusPhase === 'paused';
     let held = false;
     State.subscribe(() => {
+      const keepClock = State.focusPhase === 'running' || State.focusPhase === 'paused';
+      if (this.fsm.keepCompact !== keepClock) {
+        this.fsm.keepCompact = keepClock;
+        if (!keepClock && !this.wasInIsland && State.mode === 'compact') this.fsm.mouseLeft();
+      }
       const hold = State.mode === 'expanded' && (State.editingAgenda ||
         (State.view === 'prompt' && (State.voiceSession || State.voiceCaptureActive || State.voiceSpeaking || State.voiceDraftBlocked || State.desktopChoiceOpen)));
       if (held !== hold) {
@@ -302,6 +308,8 @@ export class Island {
 
     this.header = buildHeader(actions);
     this.views = buildViews(actions, () => this.animateGeometry(false));
+    const clock = this.views.get('timer')?.compact;
+    if (clock) this.activity.append(clock);
     this.viewsEl = h("div", { id: "views" });
     for (const v of this.views.values()) this.viewsEl.append(v.el);
     this.contentEl = h("div", { id: "content" }, this.header.el, this.viewsEl);
@@ -394,6 +402,8 @@ export class Island {
     State.mode = mode;
     if (mode === "expanded" && !this.quietOpen) Sound.play("open");
     if (prev === "expanded") {
+      // A press on Minimize can follow mouse entry within the hover delay.
+      clearTimeout(this.glanceDelay);
       Sound.play("close");
       // A folded card is still waiting: it keeps the island pinned.
       if (!State.pendingApproval) State.isPinned = false;
@@ -764,7 +774,9 @@ export class Island {
         return;
       }
       if (State.mode !== "expanded") {
+        const openClock = this.showClock() && e.button === 0;
         this.fsm.click();
+        if (openClock && this.fsm.state === 'home') { this.setView('timer'); return; }
         if (this.fsm.state === 'home' && !State.pendingApproval &&
             (State.view === 'empty' || (State.view === 'overview' && State.tasks.every(t => t.isIntegration && t.state === 'idle')))) this.setView('focus');
         return;
@@ -871,9 +883,10 @@ export class Island {
       clearTimeout(this.glanceDelay);
       this.glanceDelay = window.setTimeout(() => {
         if (this.wasInIsland && State.mode === 'compact' && !State.pendingApproval && !State.paused &&
+            !this.activity.querySelector('.nf-dial:hover') &&
             !State.fileDragOver && !this.desktop.carrying && !this.botPress &&
             !State.tasks.some(task => !task.isIntegration && task.state !== 'idle')) {
-          this.alert('glance', { quiet: true });
+          this.alert(this.showClock() ? 'timer' : 'glance', { quiet: true });
         }
       }, 360);
       if (this.fsm.state === "coucou") this.greeting.hover();
@@ -1141,7 +1154,7 @@ export class Island {
     // The state machine's own deadline, so the bar follows an auto-close delay
     // edited while the countdown runs.
     const dueAt = this.fsm.homeCollapseDueAt;
-    if (State.mode !== "expanded" || State.isPinned || dueAt == null) {
+    if (State.mode !== "expanded" || State.view === "timer" || State.isPinned || dueAt == null) {
       this.countdown.style.width = "0px";
       return;
     }
@@ -1153,6 +1166,11 @@ export class Island {
   }
 
   // ── DOM sync ────────────────────────────────────────────────────────────────
+
+  private showClock() {
+    return State.focusPhase !== 'idle' && !State.paused && !State.pendingApproval &&
+      !State.voiceSpeaking && !State.voiceCaptureActive && !State.voiceDraftBlocked;
+  }
 
   private syncDom() {
     const expanded = State.mode === "expanded";
@@ -1172,6 +1190,7 @@ export class Island {
     // A wardrobe try-on never outlives the wardrobe.
     if (State.wardrobePreview && !(expanded && State.view === "wardrobe")) State.wardrobePreview = null;
 
+    this.contentEl.classList.toggle('timer-only', State.view === 'timer');
     this.header.sync();
     for (const [name, view] of this.views) {
       const on = name === State.view;
@@ -1195,6 +1214,9 @@ export class Island {
     // Compact mini grid
     const showGrid = State.mode === "compact";
     this.activity.hidden=!showGrid;
+    const clockVisible = showGrid && this.showClock();
+    this.activity.classList.toggle('show-clock',clockVisible);
+    this.contentEl.inert = !live;
     if(showGrid){
       const label=this.activity.querySelector('.novo-compact-label')!;
       const status=State.paused?'En pausa':State.pendingApproval?'Revisar permiso':State.voiceSpeaking?'Hablando':
@@ -1205,7 +1227,8 @@ export class Island {
     }
     this.miniGrid.style.opacity = showGrid ? "1" : "0";
     if (showGrid) {
-      const others = State.otherTasks.slice(0, 4);
+      const others = State.otherTasks.filter(t=>!clockVisible || t.state!=='idle' || t.pillBadge).slice(0, 4);
+      this.activity.classList.toggle('clock-alone',clockVisible && !others.length);
       const key = others.map((t) => t.id).join("|");
       if (this.miniGrid.dataset.key !== key) {
         this.miniGrid.dataset.key = key;

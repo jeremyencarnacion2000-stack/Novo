@@ -99,3 +99,42 @@
 .nf-media .nf-round {background:transparent}
 .nf-media .nf-primary {background:white;color:black}
 .nf-media .nf-primary:hover:not(:disabled) {color:#54545a}
+
+/* The focus clock shares the island's black surface and Novo's mint accent. */
+#content.timer-only {padding:0}
+#content.timer-only #header {display:none}
+.nf-live,.nf-mini {
+  --dial:var(--green-2);
+  --tint:#12372d;
+  font-variant-numeric:tabular-nums;
+}
+.nf-live[data-phase=paused],.nf-mini[data-phase=paused] {--dial:#ffc078;--tint:#382919}
+.nf-live {padding:14px 22px 19px;display:flex;flex-direction:column;justify-content:space-between}
+.nf-live-top,.nf-live-body,.nf-live .nf-agenda span {display:flex;align-items:center;gap:10px}
+.nf-live-top .novo-signet {flex:none;transform:rotate(-8deg) scale(.86)}
+.nf-live-title {flex:1;font-size:14px;letter-spacing:-.2px;color:var(--ink-2)}
+.nf-live .nf-agenda {color:#bbbfc4;padding:7px 4px}
+.nf-live .nf-agenda span {gap:3px}
+.nf-live .nf-fold,.nf-live .nf-clear {background:#222326;border-radius:50%;color:#ecedef}
+.nf-live .nf-fold {width:28px;height:28px;margin-right:-4px}
+.nf-live .nf-clear {width:40px;height:40px}
+.nf-readout {display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
+.nf-live .nf-digits {font-size:48px;font-weight:560;line-height:1.1;letter-spacing:-2.5px;color:var(--ink)}
+.nf-caption {font-size:12px;color:#adb0b6;padding-left:2px}
+.nf-live[data-phase=paused] .nf-caption,.nf-live[data-phase=done] .nf-caption {color:var(--dial)}
+.nf-live .nf-dial,.nf-mini .nf-dial {
+  display:grid;place-items:center;flex:none;position:relative;border:0;padding:0;
+  width:56px;height:56px;border-radius:50%;color:var(--dial);cursor:pointer;
+  background:conic-gradient(var(--dial) var(--arc),#ffffff25 0)
+}
+.nf-dial::before {content:"";position:absolute;inset:3px;border-radius:50%;background:var(--tint)}
+.nf-dial svg {position:relative}
+.nf-mini,.novo-compact.show-clock>:not(.nf-mini) {display:none}
+.novo-compact.show-clock .nf-mini {display:flex;align-items:center;width:100%;gap:9px;height:100%}
+.nf-mini .nf-dial {width:24px;height:24px;pointer-events:auto}
+.nf-mini .nf-dial::before {inset:2px}
+.nf-mini .nf-dial:hover {filter:brightness(1.3)}
+.nf-mini-label {color:var(--ink-2);font-weight:500}
+.nf-mini-time {color:var(--dial);font-size:16px;letter-spacing:-.35px;margin-left:auto}
+.novo-compact.show-clock.clock-alone {right:28px}
+.novo-compact.show-clock .nf-mini {pointer-events:auto;cursor:pointer}

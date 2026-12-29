@@ -307,3 +307,20 @@ test("an unusable delay is ignored", () => {
   for (const bad of [NaN, -1, Infinity]) fsm.homeToPetitDelay = bad;
   assert.equal(fsm.homeToPetitDelay, 15);
 });
+
+test("a live timer keeps only the compact island visible, including a late start", () => {
+  fsm.forceHome();
+  fsm.keepCompact = true;
+  fsm.mouseLeft();
+  seconds(fsm.homeToPetitDelay + fsm.petitToHiddenDelay + 1);
+  assert.equal(fsm.state, "petit");
+  fsm.keepCompact = false;
+  fsm.mouseLeft();
+  fsm.keepCompact = true;
+  seconds(fsm.petitToHiddenDelay + 1);
+  assert.equal(fsm.state, "petit");
+  fsm.keepCompact = false;
+  fsm.mouseLeft();
+  seconds(fsm.petitToHiddenDelay + 1);
+  assert.equal(fsm.state, "hidden");
+});
