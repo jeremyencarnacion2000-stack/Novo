@@ -309,10 +309,7 @@ export class Island {
     this.header = buildHeader(actions);
     this.views = buildViews(actions, () => this.animateGeometry(false));
     const clock = this.views.get('timer')?.compact;
-    if (clock) {
-      this.activity.append(clock);
-      clock.querySelector('button')?.addEventListener('mouseenter', () => clearTimeout(this.glanceDelay));
-    }
+    if (clock) this.activity.append(clock);
     this.viewsEl = h("div", { id: "views" });
     for (const v of this.views.values()) this.viewsEl.append(v.el);
     this.contentEl = h("div", { id: "content" }, this.header.el, this.viewsEl);
@@ -405,6 +402,8 @@ export class Island {
     State.mode = mode;
     if (mode === "expanded" && !this.quietOpen) Sound.play("open");
     if (prev === "expanded") {
+      // A press on Minimize can follow mouse entry within the hover delay.
+      clearTimeout(this.glanceDelay);
       Sound.play("close");
       // A folded card is still waiting: it keeps the island pinned.
       if (!State.pendingApproval) State.isPinned = false;
@@ -884,6 +883,7 @@ export class Island {
       clearTimeout(this.glanceDelay);
       this.glanceDelay = window.setTimeout(() => {
         if (this.wasInIsland && State.mode === 'compact' && !State.pendingApproval && !State.paused &&
+            !this.activity.querySelector('.nf-dial:hover') &&
             !State.fileDragOver && !this.desktop.carrying && !this.botPress &&
             !State.tasks.some(task => !task.isIntegration && task.state !== 'idle')) {
           this.alert(this.showClock() ? 'timer' : 'glance', { quiet: true });
