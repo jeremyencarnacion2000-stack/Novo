@@ -7,6 +7,7 @@ export type IslandMode = "hidden" | "compact" | "expanded";
 export type IslandViewName =
   | "focus"
   | "glance"
+  | "timer"
   | "overview"
   | "empty"
   | "approval"
@@ -73,6 +74,7 @@ export const WAKE_STRIP_H = 6;
 
 export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
   focus: { height: 300, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
+  timer: { height: 140, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
   glance: { height: 132, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
   overview: { height: 160, botX: 68, botY: null, botDiameter: 58, agentMode: "pills" },
   empty: { height: 160, botX: 70, botY: null, botDiameter: 62, agentMode: "none" },
@@ -127,7 +129,7 @@ export function islandSize(
       return { w: COMPACT_W, h: NOTCH_H };
     case "expanded": {
       const h = view === "prompt" ? chatPromptHeight(chatCount, desktopChoiceOpen) : VIEW_LAYOUTS[view].height;
-      return { w: EXPANDED_W, h };
+      return { w: view === "timer" ? 380 : EXPANDED_W, h };
     }
   }
 }

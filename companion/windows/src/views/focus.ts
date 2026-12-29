@@ -76,8 +76,16 @@ function history(agenda:Agenda|null,github:boolean,actions:ViewActions,change:()
   return pane
 }
 
-export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;quick:QuickHandler}{
+export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;timer:ViewHost;quick:QuickHandler}{
   const glance=h('div',{class:'view nf nf-glance'})
+  const live=h('div',{class:'view nf nf-live'})
+  const digits=h('span',{class:'nf-digits',role:'timer'})
+  const caption=span('','nf-caption')
+  const miniTime=h('span',{class:'nf-mini-time',role:'timer'})
+  const miniAction=button('Pausar',svg(pause,11),()=>toggleClock(false),'nf-dial')
+  miniAction.addEventListener('mousedown',e=>e.stopPropagation())
+  const miniLabel=span('','nf-mini-label')
+  const compact=h('div',{class:'nf-mini'},miniLabel,miniTime,miniAction)
   const focus=h('div',{class:'view nf nf-focus'})
   const panel=h('div',{class:'nf-panel'}), bar=h('div',{class:'nf-bar'})
   focus.append(bar,panel)
@@ -89,7 +97,7 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
   let error='',notice='',mediaError='',previousGit:unknown
   let interval:ReturnType<typeof setInterval>|undefined
   let unlisten:(()=>void)|undefined
-  const visible=()=>State.mode==='expanded'&&(State.view==='focus'||State.view==='glance')
+  const visible=()=>State.mode==='expanded'&&(State.view==='focus'||State.view==='glance'||State.view==='timer')
   const key=()=> 'novo.focus.1.'+(owner||'local')
   const active=()=>timer.end!==null||timer.remaining!==timer.total
   const tasks=()=>agenda?.tasks??[]
@@ -252,13 +260,40 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
     if(power!=null)bar.append(span((system?.charging?'⚡ ':'')+power+'%','nf-power'+(power<=20&&!system?.charging?' low':'')))
     bar.append(button('Actualizar agenda',svg(ICONS.arrowClockwise,15,{stroke:2}),()=>{void refresh();void readSystem()},'nf-refresh',loading||writing))
   }
+  function toggleClock(open:boolean){
+    timer=toggle(timer)
+    save()
+    if(open)actions.setView('timer')
+  }
+  function renderClock(title:string){
+    const left=timeLeft(timer)
+    const running=timer.end!==null&&left>0
+    const label=running?'Pausar':left?'Reanudar':'Repetir'
+    const icon=running?pause:left?play:ICONS.arrowClockwise
+    const phase=State.focusPhase
+    live.setAttribute('data-phase',phase)
+    compact.setAttribute('data-phase',phase)
+    miniLabel.textContent=phase==='paused'?'Pausa':phase==='done'?'Listo':'Foco'
+    miniAction.setAttribute('title',label)
+    miniAction.setAttribute('aria-label',label)
+    miniAction.replaceChildren(svg(icon,11,left?{}:{stroke:2.5}))
+    if(State.view!=='timer'||!visible())return
+    const agenda=()=>{page='today';actions.setView('focus')}
+    const top=h('div',{class:'nf-live-top'},h('i',{class:'novo-signet','aria-hidden':'true'}),
+      span(title,'nf-live-title'),button('Abrir agenda',h('span',{},'Agenda',svg(ICONS.chevronRight,11,{stroke:2})),agenda,'nf-agenda'),
+      button('Minimizar temporizador',svg(ICONS.chevronUp,15,{stroke:2.3}),actions.collapse,'nf-fold'))
+    caption.textContent=running?'Termina a las '+time(new Date(timer.end!)):left?'En pausa':'Tiempo cumplido'
+    live.replaceChildren(top,h('div',{class:'nf-live-body'},h('div',{class:'nf-readout'},digits,caption),
+      button('Restablecer y volver a la agenda',svg(ICONS.xmark,16),()=>{reset();agenda()},'nf-clear'),
+      button(label,svg(icon,22,left?{}:{stroke:2.5}),()=>toggleClock(false),'nf-dial')))
+  }
   function controls(small:boolean){
     const task=current(),running=timer.end!==null&&timeLeft(timer)>0
     const title=running?'Pausar':active()&&timeLeft(timer)?'Seguir':'Iniciar'
     const out=h('div',{class:'nf-controls'})
     const control=(text:string,icon:Node,fn:()=>void,primary=false,disabled=false)=>
       button(text,small?icon:h('span',{},icon,text),fn,(small?'nf-round':'nf-pill')+(primary?' nf-primary':''),disabled)
-    out.append(control(title,svg(running?pause:play,14),()=>{timer=toggle(timer);save()},!task))
+    out.append(control(title,svg(running?pause:play,14),()=>toggleClock(!running),!task))
     if(task)out.append(control('Hecha',svg(ICONS.check,15,{stroke:2.6}),()=>{
       const retry=pending?.action==='complete'&&pending.taskId===task.id&&pending.updatedAt===task.updatedAt?pending:null
       void change(retry??{action:'complete',taskId:task.id,version:task.version,updatedAt:task.updatedAt,owner,requestId:crypto.randomUUID()})
@@ -269,9 +304,10 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
   function render(){
     if(dead)return
     updateLabel()
-    if(!visible())return
-    const now=new Date()
     const task=current(),title=task?.title||'Foco libre'
+    if(active())renderClock(title)
+    if(!visible()||State.view==='timer'){tick();return}
+    const now=new Date()
     const upcoming=byDate(tasks(),'all',now).filter(t=>t.id!==task?.id&&t.scheduledStart&&Date.parse(t.scheduledStart)>now.getTime())
     const upcomingTask=upcoming[0]
     const label=active()&&!timeLeft(timer)?'Bloque terminado':timer.end===null&&active()?'En pausa':'Foco'
@@ -328,12 +364,22 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
   function updateLabel(){
     const left=timeLeft(timer)
     const value=active()?left?(timer.end?'Foco ':'Pausa ')+clock(left):'Bloque terminado':''
-    if(State.focusCountdown!==value){State.focusCountdown=value;State.notify()}
+    const phase=!active()?'idle':!left?'done':timer.end?'running':'paused'
+    if(State.focusCountdown!==value||State.focusPhase!==phase){
+      State.focusCountdown=value;State.focusPhase=phase;State.notify()
+    }
   }
   function tick(){
     const left=timeLeft(timer)
     updateLabel()
-    if(!visible())return
+    if(active()){
+      const arc=String(360*left/timer.total)+'deg'
+      const text=clock(left)
+      digits.textContent=miniTime.textContent=text
+      compact.style.setProperty('--arc',arc)
+      live.style.setProperty('--arc',arc)
+    }
+    if(!visible()||State.view==='timer')return
     for(const el of [glance,focus]){
       const ringEl=el.querySelector<HTMLElement>('.nf-ring')
       ringEl?.style.setProperty('--arc',String(360*left/timer.total)+'deg')
@@ -370,6 +416,7 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
   let shown=''
   function sync(){
     if(!visible()||dead)return
+    if(State.view==='timer'&&!active()){actions.setView('focus');return}
     if(Date.now()-lastLoad>60000&&!State.editingAgenda)void refresh()
     if(Date.now()-lastStatus>5000)void readSystem()
     if(shown!==State.view||page==='activity'&&github&&previousGit!==State.integrations.integration_github?.data){
@@ -433,5 +480,6 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
     const seconds=Math.ceil(timeLeft(timer)/1000)
     return (timer.end?'Foco activo. ':'Foco en pausa. ')+'Quedan '+Math.floor(seconds/60)+' minutos y '+seconds%60+' segundos.'
   }
-  return {glance:{el:glance,sync},focus:{el:focus,sync,dispose},quick}
+  if(active()){render();schedule()}
+  return {glance:{el:glance,sync},timer:{el:live,compact,sync},focus:{el:focus,sync,dispose},quick}
 }

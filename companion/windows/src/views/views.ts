@@ -56,6 +56,7 @@ export interface ViewActions {
 }
 
 export interface ViewHost {
+  compact?: HTMLElement;
   el: HTMLElement;
   sync(): void;
   /** Called when the view becomes active, for views with a text field. */
@@ -769,6 +770,7 @@ export function buildViews(
   const desk = buildFocus(actions);
   map.set("focus", desk.focus);
   map.set("glance", desk.glance);
+  map.set("timer", desk.timer);
   map.set("overview", buildOverview(actions));
   map.set("empty", buildEmpty(actions));
   map.set("approval", buildApproval(actions));

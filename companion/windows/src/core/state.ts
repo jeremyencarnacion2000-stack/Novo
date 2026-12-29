@@ -235,6 +235,7 @@ class AppState {
   voiceDraftBlocked = false;
   editingAgenda = false;
   focusCountdown = '';
+  focusPhase: 'idle' | 'running' | 'paused' | 'done' = 'idle';
   voiceCaptureActive = false;
 
   uploadProgress = 0;

@@ -17,7 +17,7 @@ export function registerVoiceWake(openChat: () => void) {
 
   const available = () => !stopped && State.settings.voiceWakeEnabled
     && State.settings.voiceInputMode === 'local' && (State.settings.chatProvider !== 'codex'||State.settings.voiceCodexEnabled)
-    && !State.paused && !State.editingAgenda && (State.mode !== 'expanded' || ['prompt','empty','overview','glance','focus'].includes(State.view)) && !State.pendingApproval
+    && !State.paused && !State.editingAgenda && (State.mode !== 'expanded' || ['prompt','empty','overview','glance','focus','timer'].includes(State.view)) && !State.pendingApproval
     && !State.voiceCaptureActive && !State.desktopChoiceOpen
   const interruptible = () => State.voiceSession && State.mode==='expanded' && State.view==='prompt'
     && (State.voiceSpeaking || State.stateOverride==='working' || State.stateOverride==='thinking')

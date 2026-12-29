@@ -1,6 +1,8 @@
 # Novo Companion para Windows
 
-Versión de Windows **0.2.23**.
+Versión de Windows **0.2.24**.
+
+Al iniciar un bloque aparece la cuenta atrás. La flecha superior lo minimiza. El aro de la cápsula pausa o reanuda el reloj y el tiempo abre la vista completa. Para volver a tus tareas, pulsa Agenda. Las órdenes de voz mantienen la conversación abierta y muestran el reloj al minimizar.
 
 [Instalador anterior de la versión 0.2.15](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15-setup.exe) · [Alternativa MSI](https://github.com/jeremyencarnacion2000-stack/Novo/releases/download/companion-v0.2.15/Novo-Companion-Windows-0.2.15.msi)
 
