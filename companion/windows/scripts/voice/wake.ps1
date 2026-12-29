@@ -1,4 +1,4 @@
-param([string] $ProbeWave, [switch] $StopOnly)
+param([string] $ProbeWave, [switch] $StopOnly, [switch] $WithPhrase, [switch] $CheckOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $available = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
@@ -18,6 +18,24 @@ try {
     }
     $grammar.Append($phrases)
     $engine.LoadGrammar([System.Speech.Recognition.Grammar]::new($grammar))
+    # Keep the original standalone grammar on systems without dictation support.
+    $combined = $false
+    if (($WithPhrase -or $CheckOnly) -and !$StopOnly) {
+        try {
+            $request = [System.Speech.Recognition.GrammarBuilder]::new()
+            $request.Culture = $recognizer.Culture
+            $request.Append('Novo')
+            $request.AppendDictation()
+            $long = [System.Speech.Recognition.Grammar]::new($request)
+            $long.Name = 'novo-request'
+            $engine.LoadGrammar($long)
+            $combined = $true
+        } catch { $combined = $false }
+    }
+    if ($CheckOnly) {
+        if ($combined) { [Console]::Write('phrase') } else { [Console]::Write('wake') }
+        return
+    }
     if ($ProbeWave) { $engine.SetInputToWaveFile($ProbeWave) }
     else { $engine.SetInputToDefaultAudioDevice() }
     # Keep the recognizer warm across distractors, within the native watchdog.
@@ -28,6 +46,23 @@ try {
         $result = $engine.Recognize([TimeSpan]::FromMilliseconds($remaining))
         if ($ProbeWave -and $result) {
             [Console]::Error.WriteLine(('recognized={0} confidence={1:F3}' -f $result.Text, $result.Confidence))
+        }
+        if ($result -and $combined -and $result.Grammar.Name -eq 'novo-request' -and $result.Words.Count -ge 2 -and
+            $result.Words[0].Text -ieq 'Novo' -and $result.Words[0].Confidence -ge 0.915) {
+            # The recognized text is never sent to Novo. Whisper validates the whole audio again.
+            $stream = [System.IO.MemoryStream]::new()
+            try {
+                if ($result.Audio -and $result.Audio.Duration.TotalSeconds -le 20) {
+                    $result.Audio.WriteToWaveStream($stream)
+                    if ($stream.Length -ge 44 -and $stream.Length -le 1924096) {
+                        $out = [Console]::OpenStandardOutput()
+                        $stream.Position = 0
+                        $stream.CopyTo($out)
+                        $out.Flush()
+                        break
+                    }
+                }
+            } finally { $stream.Dispose() }
         }
         $matched = if ($StopOnly) { $result.Text -in @('Novo para', 'Novo silencio', 'Novo cancela') } else { $result.Text -ieq 'Novo' }
         if ($result -and $matched -and $result.Confidence -ge 0.915) {

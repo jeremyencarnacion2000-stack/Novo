@@ -10,10 +10,11 @@ export function speechText(markdown:string):string {
 const CODES=new Set(['spanish_voice_missing','voice_not_found','session_unavailable','speech_unavailable']);
 export class LocalSpeech {
   state:{status:'idle'|'starting'|'speaking'|'error';requestId:string|null;error:string|null}={status:'idle',requestId:null,error:null};
+  private ended?:(finished:boolean)=>void;
   private api:SpeechApi; private changed:()=>void; private generation=0; private disposed=false;
   private unsubscribe:(()=>void)|null=null; private ready:Promise<void>; private available=true;
   constructor(api:SpeechApi,subscribe:Subscribe,changed:()=>void,ended?:(finished:boolean)=>void) {
-    this.api=api;this.changed=changed;
+    this.api=api;this.changed=changed;this.ended=ended;
     this.ready=subscribe('novo-speech-state',event=>{
       if(this.disposed||event.requestId!==this.state.requestId)return;
       if(event.state==='speaking')this.state.status='speaking';
@@ -25,7 +26,7 @@ export class LocalSpeech {
   }
   async play(markdown:string) {
     if(this.disposed)return;
-    this.stop();const text=speechText(markdown);if(!text)return;
+    this.stop();const text=speechText(markdown);if(!text){this.ended?.(false);return;}
     const generation=this.generation;const id=crypto.randomUUID();
     this.state={status:'starting',requestId:id,error:null};this.changed();
     try {

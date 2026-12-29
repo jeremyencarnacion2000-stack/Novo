@@ -136,6 +136,7 @@ export interface Settings {
   voiceLocalVoiceId: string;
   voiceWakeEnabled: boolean;
   voiceConversationEnabled: boolean;
+  voiceCodexEnabled: boolean;
   voiceSpokenReplies: boolean;
   /** Model server addresses once connected; empty means not connected. */
   ollamaUrl: string;
@@ -195,6 +196,7 @@ export const DEFAULT_SETTINGS: Settings = {
   voiceLocalVoiceId: '',
   voiceWakeEnabled: false,
   voiceConversationEnabled: false,
+  voiceCodexEnabled: false,
   voiceSpokenReplies: false,
   ollamaUrl: "",
   lmstudioUrl: "",

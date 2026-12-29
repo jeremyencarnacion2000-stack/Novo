@@ -8,6 +8,16 @@ Actualizado el 28 de diciembre de 2026. Esta es la hoja de ruta del escritorio v
 - PR [#40](https://github.com/jeremyencarnacion2000-stack/Novo/pull/40) (dictado local) y [#41](https://github.com/jeremyencarnacion2000-stack/Novo/pull/41) (asistencia de escritorio), acumulados hasta `88dfff0f6a6444d03895db0df79760bec2e37182`. Conflicto de contexto resuelto conservando la zona horaria que exige el agregador actual y la comprobación del permiso de tareas.
 - Se conserva el identificador Tauri, la conexión de cuenta, los hooks existentes y las preferencias. La versión de desarrollo parte de 0.2.18. No representa una actualización instalada ni una publicación de producción.
 
+## Decisiones del Companion 0.2.23 para Windows
+
+Se reutilizan System.Speech, [GrammarBuilder.AppendDictation](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.grammarbuilder.appenddictation), [RecognizedAudio.WriteToWaveStream](https://learn.microsoft.com/en-us/dotnet/api/system.speech.recognition.recognizedaudio.writetowavestream), el ejecutor Windows, Whisper, Silero, la salida SAPI/Kokoro y el planificador web que ya tenía el proyecto. No se instala un segundo agente.
+
+- Si se activa la conversación, la gramática opcional admite una petición tras la palabra de inicio. Solo los resultados con suficiente confianza en el nombre pasan al proceso nativo. El audio PCM se limita a 20 segundos, se valida y se vincula a una única solicitud por un máximo de cinco segundos. El frontend recibe una referencia. El decodificador vuelve a exigir el nombre completo antes de procesar la orden.
+- Se mantiene la captura local con señal de inicio cuando el sistema solo reconoce el nombre. La repregunta por baja confianza se limita a un turno. El cierre por silencio y la revisión visual conservan prioridad.
+- Se añade la comprobación local de recursos, memoria, disponibilidad de micrófono y gramática de Windows, selección de voz y alcance de control. La reproducción y el dictado de prueba son independientes del envío al chat.
+- El acceso de manos libres de Codex requiere una preferencia independiente. El cambio de proveedor cancela la espera anterior. No se comparte el historial de Novo con Codex ni se conceden permisos de control por habilitar voz.
+- Verificación física pendiente en el equipo objetivo. Probar arranque en frío, dos frases de corrido, una frase con pausa, control de ventana, negación, ruido, interrupción, silencio, borrador manual y revisión de una operación sensible sin aplicarla.
+
 ## Decisiones del Companion 0.2.22 para Windows
 
 La referencia de interacción es [Skydive](https://openai.com/index/meet-skydive/) y su ejecución guiada con cursor propio. Revisamos también [detección de turnos](https://platform.openai.com/docs/guides/realtime-vad) para separar captura, respuesta, seguimiento y cancelación. Novo mantiene su sistema local y su diseño, sin copiar la interfaz ni incorporar un ejecutor adicional.

@@ -2,7 +2,7 @@ import { SpeechDictation, type DictationError } from './speech-dictation';
 import { Bridge, onEvent } from './bridge';
 import { State } from './state';
 import { t } from '../i18n/i18n';
-type DictationSource = 'manual' | 'wake';
+type DictationSource = 'manual' | 'wake' | 'test';
 interface Callbacks { transcript(text:string,recognized?:boolean,source?:DictationSource):void; listening(active:boolean,source?:DictationSource):void; stopped?():void; preparing?():void; processing?():void; error(code:DictationError):void }
 interface InputEvent { requestId:string; state:'listening'|'processing'|'finished'|'error'|'stopped'; text?:string; code?:string; emittedAtMs?:number }
 const errors:Record<string,DictationError>={speech_memory_low:'memory',speech_resources_missing:'resources',speech_resources_invalid:'resources',microphone_unavailable:'permission',no_speech:'no-speech',speech_uncertain:'uncertain',speech_disabled:'disabled',speech_busy:'busy',session_unavailable:'session'};
@@ -39,7 +39,7 @@ export class CompanionDictation {
   private source:DictationSource='manual';
   constructor(callbacks:Callbacks) {
     this.callbacks=callbacks;
-    this.browser=new SpeechDictation(callbacks,undefined,'es-BO');
+    this.browser=new SpeechDictation(callbacks,undefined,typeof navigator!=='undefined'&&/^es(-|$)/i.test(navigator.language)?navigator.language:'es-BO');
     this.ready=onEvent<InputEvent>('novo-voice-input',event=>{
       if(this.disposed||event.requestId!==this.id)return;
       if(event.state==='listening'){
@@ -62,9 +62,9 @@ export class CompanionDictation {
     }).then(stop=>{if(this.disposed)stop();else this.unsubscribe=stop;}).catch(()=>{this.available=false;});
   }
   get isListening(){return this.phase!=='idle'||this.browser.isListening;}
-  start(draft:string,source:DictationSource='manual'){
+  start(draft:string,source:DictationSource='manual',wakeId?:string){
     if(this.disposed||this.isListening)return false;
-    const mode=State.settings.voiceInputMode??'local';
+    const mode=source==='test'?'local':State.settings.voiceInputMode??'local';
     if(source==='wake'&&mode!=='local')return false;
     if(mode==='off'){this.callbacks.error('disabled');return false;}
     if(mode==='cloud'){
@@ -75,7 +75,7 @@ export class CompanionDictation {
     void this.ready.then(async()=>{
       if(this.disposed||this.id!==id)return;
       if(!this.available)throw new Error('speech_unavailable');
-      await Bridge.voiceInputStart(id);
+      await Bridge.voiceInputStart(id,source==='wake'?wakeId:undefined);
     }).catch(error=>{
       if(this.disposed||this.id!==id)return;
       this.id=null;this.phase='idle';this.callbacks.listening(false);

@@ -431,9 +431,9 @@ function buildEmpty(actions: ViewActions): ViewHost {
   const el=h('div',{class:'view novo-rest'},card(null,h('div',{class:'novo-rest-body'},
     h('div',{class:'grow'},title,hint),drop,open)));
   return {el,sync(){
-    const local=State.settings.voiceInputMode==='local'&&State.settings.voiceWakeEnabled&&State.settings.chatProvider!=='codex';
+    const local=State.settings.voiceInputMode==='local'&&State.settings.voiceWakeEnabled&&(State.settings.chatProvider!=='codex'||State.settings.voiceCodexEnabled);
     title.textContent=State.paused?'Novo en pausa':State.voiceDraftBlocked?'Continúa en el chat':'¿Qué hacemos hoy?';
-    hint.textContent=local&&!State.paused&&!State.voiceDraftBlocked?'Di «Novo» y espera el tono para hablar.':'Abre el chat o arrastra un archivo aquí.';
+    hint.textContent=local&&!State.paused&&!State.voiceDraftBlocked?(State.settings.voiceConversationEnabled?'Di «Novo» y tu petición. Para terminar, di «Eso es todo».':'Di «Novo» y espera el tono para hablar.'):'Abre el chat o arrastra un archivo aquí.';
   }};
 }
 

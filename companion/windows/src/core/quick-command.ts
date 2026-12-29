@@ -24,6 +24,8 @@ export function quickCommand(text:string):QuickCommand|null{
     const minutes=words[start[1]]??Number(start[1])
     if(minutes>=1&&minutes<=180)return {kind:'focus',minutes}
   }
+  if(/^(?:pon|reproduce|dale play a) (?:la )?(?:musica|cancion)$/.test(s))return {kind:'media',action:'play'}
+  if(/^(?:pasa|cambia|salta) (?:de |a la siguiente |la )?(?:cancion|pista)$/.test(s))return {kind:'media',action:'next'}
   if(/^pausa (?:la )?(musica|reproduccion|cancion)$/.test(s))return {kind:'media',action:'pause'}
   if(/^(?:reanuda|continua) (?:la )?(musica|reproduccion|cancion)$/.test(s))return {kind:'media',action:'play'}
   if(/^(siguiente cancion|pasa a la siguiente cancion|siguiente pista)$/.test(s))return {kind:'media',action:'next'}

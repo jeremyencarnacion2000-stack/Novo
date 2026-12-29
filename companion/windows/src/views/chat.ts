@@ -419,6 +419,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;
     void Bridge.desktopActionCancel(localRequestId).catch(()=>{});
   }
+  let reprompted=false;
   function enableSession(){
     if(disposed||!speechAccount||controller.state.account?.revocationPending||State.paused||State.pendingApproval||State.desktopChoiceOpen||
       State.mode!=='expanded'||State.view!=='prompt'||State.settings.voiceInputMode!=='local')return false;
@@ -429,7 +430,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     return true;
   }
   function endSession(){
-    clearTimeout(followTimer);clearTimeout(watchdog);following=false;
+    clearTimeout(followTimer);clearTimeout(watchdog);following=false;reprompted=false;
     if(State.voiceSession){State.voiceSession=false;dialogue.clear();State.notify();}
   }
   function interrupt(){
@@ -466,7 +467,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     const intent=dialogue.interpret(text);
     const local=!State.paused&&controller.state.phase==='idle'&&!controller.state.account?.revocationPending&&
       controller.state.account?.state==='connected'&&((quick&&intent.quick)||intent.clarify||intent.close||intent.listen);
-    return !!local || controller.canSend || (controller.canControlDesktop && !!(intent.command||intent.sequence||parseDesktopPlan(text)||desktopPlanningGoal(text)));
+    return !!local || controller.canSend || (controller.canControlDesktop && !!(intent.command||intent.sequence||intent.planGoal||parseDesktopPlan(text)||desktopPlanningGoal(text)));
   }
   function syncBadge(){
     const mode=State.paused?'Pausado':State.voiceSpeaking?'Hablando':State.voiceCaptureActive?
@@ -503,7 +504,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
         && State.mode==='expanded' && State.view==='prompt' && !State.paused && !State.pendingApproval
         && !State.desktopChoiceOpen && !State.voiceSpeaking && !localBusy && !State.voiceDraftBlocked
         && (State.settings.voiceWakeEnabled||State.voiceSession) && State.settings.voiceInputMode==='local';
-      handsFree=false;
+      handsFree=false;reprompted=false;
       input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();
       // Use the same command parser, permissions and review UI as an explicit Send.
       if(auto && canSubmit()) void submit();
@@ -539,6 +540,11 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     processing(){voiceStatus.textContent=t("Transcribing on this PC…");voiceStatus.hidden=false;State.stateOverride='thinking';State.notify();onHeightChange();},
     stopped(){handsFree=false;endSession();},
     error(kind){
+      if(kind==='uncertain'&&handsFree&&State.voiceSession&&!reprompted&&!State.paused&&!State.pendingApproval&&!input.value){
+        reprompted=true;handsFree=false;voiceStatus.hidden=true;retryVoice.hidden=true;
+        // One clarification, never replay an action or lower the acceptance threshold.
+        playback.say('No distinguí la frase. ¿Puedes repetirla?');return;
+      }
       if(following&&kind==='no-speech'){
         handsFree=false;endSession();retryVoice.hidden=true;voiceStatus.hidden=true;syncSend();return;
       }
@@ -843,7 +849,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
         }
       }
     }catch{exchange.response=t('No pude confirmar el resultado en Windows. Revisa los permisos y la ventana; no repetí la acción.');if(currentSpeechTurn(turn)){localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;}}
-    finally{localBusy=false;localRequestId=null;if(!disposed&&!applyRoutineMatch(turn)){draw();if(currentSpeechTurn(turn)&&!review)playback.readReply(speakReply);onHeightChange();}}
+    finally{localBusy=false;localRequestId=null;if(!disposed&&!applyRoutineMatch(turn)){draw();if(currentSpeechTurn(turn)){if(review&&speakReply)playback.say('Revisa la acción en la isla antes de confirmarla.');else if(!review)playback.readReply(speakReply);}onHeightChange();}}
   }
   function canApply(){return !disposed && State.view==='prompt' && (controller.canControlDesktop||controller.canSend);}
   function applyRoutineMatch(turn:number){
@@ -931,12 +937,16 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       localExchange={request:'Control local',response:'Indica el control y la app, por ejemplo «Pulsa Guardar en Editor». La solicitud se quedó en este PC.'};
       draw();return;
     }
-    const goal=desktopPlanningGoal(text);
+    const goal=intent.planGoal??desktopPlanningGoal(text);
+    if(goal&&!controller.canControlDesktop){
+      const speak=voiceDraft;voiceDraft=false;input.value='';endSession();
+      localExchange={request:text,response:'Necesito permiso de escritorio para preparar las ventanas.'};draw();playback.readReply(speak);return;
+    }
     if(goal&&controller.canControlDesktop){
-      if(!controller.canSend){localExchange={request:text,response:'La IA de planificación requiere una cuenta conectada y permiso de chat.'};draw();return;}
+      if(!controller.canSend){const speak=voiceDraft;voiceDraft=false;input.value='';endSession();localExchange={request:text,response:'La IA de planificación requiere una cuenta conectada y permiso de chat.'};draw();playback.readReply(speak);return;}
       localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=goal;
-      voiceDraft=false;input.value='';
-      localExchange={request:text,response:'Para proponer el plan, Novo web recibirá esta solicitud y los nombres de hasta 128 apps autorizadas. No se enviarán rutas, imágenes ni texto de tus ventanas.'};draw();return;
+      const speak=voiceDraft;voiceDraft=false;input.value='';
+      localExchange={request:text,response:'Para proponer el plan, Novo web recibirá esta solicitud y los nombres de hasta 128 apps autorizadas. No se enviarán rutas, imágenes ni texto de tus ventanas.'};draw();if(speak)playback.say('Revisa en la isla qué datos usaré para proponer el plan.');return;
     }
     const desktopCommand=intent.command;
     if(desktopCommand&&(!controller.canControlDesktop||State.paused)){
@@ -954,7 +964,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     const sending=controller.send(intent.prompt??text,model.id,twinMode);input.value='';Sound.play('send');await sending;
     if(currentSpeechTurn(turn)){if(controller.state.error){endSession();Sound.play('error');}else{if(!State.voiceSession)Sound.play('finish');playback.readReply(speakReply);}if(!speakReply)input.focus();}}
   send.addEventListener('click',()=>void submit());
-  function startVoiceDraft(source:'manual'|'wake'='manual'){
+  function startVoiceDraft(source:'manual'|'wake'='manual',wakeId?:string){
     if(source==='manual')endSession();
     retryVoice.hidden=true;playback.stop();
     if(dictation?.isListening){dictation.stop();return;}
@@ -966,13 +976,15 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     }
     voiceStatus.hidden=true;delete voiceStatus.dataset.error;
     handsFree=source==='wake' && !input.value;
-    if(!dictation?.start(input.value,source)){handsFree=false;endSession();}
+    if(!dictation?.start(input.value,source,wakeId)){handsFree=false;endSession();}
   }
   voiceButton.addEventListener('click', () => { handsFree=false; startVoiceDraft(); });
-  const onWake = () => {
+  const onWake = (event:Event) => {
     if (!disposed && State.view === 'prompt' && !State.pendingApproval && !State.paused && !State.voiceSpeaking && !State.desktopChoiceOpen && !controller.state.activeRequestId && !localBusy && !dictation?.isListening) {
+      const wakeId=(event as CustomEvent<unknown>).detail;
+      if(wakeId&&(!State.settings.voiceWakeEnabled||!State.settings.voiceConversationEnabled||input.value||typeof wakeId!=='string'))return;
       if(State.settings.voiceConversationEnabled&&!input.value)enableSession();
-      startVoiceDraft('wake');
+      startVoiceDraft('wake',typeof wakeId==='string'?wakeId:undefined);
     }
   };
   function stopByVoice(){if(State.voiceSession)interrupt();}

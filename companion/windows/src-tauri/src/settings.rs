@@ -68,6 +68,7 @@ pub struct Settings {
     pub voice_local_voice_id: String,
     pub voice_wake_enabled: bool,
     pub voice_conversation_enabled: bool,
+    pub voice_codex_enabled: bool,
     pub voice_spoken_replies: bool,
     /// Addresses of the model servers once connected; empty means not connected.
     pub ollama_url: String,
@@ -162,6 +163,7 @@ impl Default for Settings {
             voice_local_voice_id: String::new(),
             voice_wake_enabled: false,
             voice_conversation_enabled: false,
+            voice_codex_enabled: false,
             voice_spoken_replies: false,
             ollama_url: String::new(),
             lmstudio_url: String::new(),
@@ -460,6 +462,7 @@ mod tests {
   "voiceLocalVoiceId": "windows-voice-test",
   "voiceWakeEnabled": true,
   "voiceConversationEnabled": true,
+  "voiceCodexEnabled": true,
   "voiceSpokenReplies": true,
   "ollamaUrl": "http://127.0.0.1:11434",
   "lmstudioUrl": "http://127.0.0.1:1234",
@@ -542,6 +545,7 @@ mod tests {
             "companionRevocationPending": false
         });
         expected["voiceConversationEnabled"] = json!(false);
+        expected["voiceCodexEnabled"] = json!(false);
         expected
     }
 
@@ -643,6 +647,13 @@ mod tests {
         assert_eq!(loaded, expected);
     }
 
+    #[test]
+    fn upgrading_does_not_allow_hands_free_codex_submission() {
+        let loaded = shown(&parse(&custom_with("voiceCodexEnabled", None)).unwrap());
+        let mut expected = custom();
+        expected["voiceCodexEnabled"] = json!(false);
+        assert_eq!(loaded, expected);
+    }
     #[test]
     fn old_settings_require_consent_for_follow_up_listening() {
         let loaded = shown(&parse(&custom_with("voiceConversationEnabled", None)).unwrap());
@@ -755,6 +766,7 @@ mod tests {
             ("voiceLocalVoiceId", json!(false)),
             ("voiceWakeEnabled", json!("yes")),
             ("voiceConversationEnabled", json!("yes")),
+            ("voiceCodexEnabled", json!("yes")),
             ("voiceSpokenReplies", json!(1)),
             ("companionCaptureEnabled", json!("yes")),
             ("companionCapturePaused", json!([])),
@@ -1003,6 +1015,7 @@ mod tests {
                 "voiceLocalVoiceId",
                 "voiceWakeEnabled",
                 "voiceConversationEnabled",
+                "voiceCodexEnabled",
                 "voiceSpokenReplies",
                 "ollamaUrl",
                 "lmstudioUrl",

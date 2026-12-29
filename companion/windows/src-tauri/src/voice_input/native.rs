@@ -41,6 +41,13 @@ fn registry() -> &'static Mutex<Registry> {
     static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
     REGISTRY.get_or_init(|| Mutex::new(Registry::default()))
 }
+pub(super) fn active() -> bool {
+    registry()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .active
+        .is_some()
+}
 pub(super) fn cancel(id: Option<&str>) {
     let mut state = registry().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(id) = id {
@@ -64,7 +71,7 @@ pub(super) fn finish(id: &str) {
         }
     }
 }
-fn available_memory() -> u64 {
+pub(super) fn available_memory() -> u64 {
     let mut memory = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
         ..Default::default()
@@ -112,7 +119,11 @@ fn enabled(app: &tauri::AppHandle) -> bool {
         .map(|s| s.voice_input_mode == crate::settings::VoiceInputMode::Local)
         .unwrap_or(false)
 }
-pub(super) fn start(app: tauri::AppHandle, id: String) -> Result<(), String> {
+pub(super) fn start(
+    app: tauri::AppHandle,
+    id: String,
+    clip: Option<Vec<i16>>,
+) -> Result<(), String> {
     if !enabled(&app) {
         return Err("speech_disabled".into());
     }
@@ -166,7 +177,7 @@ pub(super) fn start(app: tauri::AppHandle, id: String) -> Result<(), String> {
                     }
                 });
             let result = if monitor.is_ok() {
-                run(&app, &worker, &mut timings)
+                run(&app, &worker, &mut timings, clip)
             } else {
                 Err("speech_unavailable".into())
             };
@@ -213,7 +224,7 @@ struct Resource {
     size: u64,
     sha256: String,
 }
-fn resources(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(super) fn resources(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let root = app
         .path()
         .resource_dir()
@@ -304,6 +315,7 @@ fn run(
     app: &tauri::AppHandle,
     request: &Request,
     timings: &mut crate::voice_metrics::PipelineTimings,
+    clip: Option<Vec<i16>>,
 ) -> Result<String, String> {
     if !memory_ready(available_memory()) {
         return Err("speech_memory_low".into());
@@ -322,17 +334,34 @@ fn run(
         .voice_input_language
         .code();
     let started = Instant::now();
-    let captured = record(
-        request,
-        || emit(app, request, "listening", None, None),
-        timings,
-    );
-    if let (Some(prepare), Some(capture)) = (timings.microphone_prepare_ms, timings.capture_wall_ms)
-    {
-        timings.capture_cleanup_ms =
-            Some((started.elapsed().as_millis() as u64).saturating_sub(prepare + capture));
-    }
-    let samples = captured?;
+    let combined = clip.is_some();
+    let samples = if let Some(clip) = clip {
+        timings.audio_ms = Some((clip.len() / 16) as u64);
+        timings.endpoint_reason = Some("wake_phrase");
+        timings.pcm = crate::voice_metrics::pcm_levels(&clip);
+        clip
+    } else {
+        let captured = record(
+            request,
+            || emit(app, request, "listening", None, None),
+            timings,
+        );
+        if let (Some(prepare), Some(capture)) =
+            (timings.microphone_prepare_ms, timings.capture_wall_ms)
+        {
+            timings.capture_cleanup_ms =
+                Some((started.elapsed().as_millis() as u64).saturating_sub(prepare + capture));
+        }
+        captured?
+    };
+    let decode = |bytes: &[u8]| {
+        let text = transcript(bytes)?;
+        if combined {
+            phrase::command(text)
+        } else {
+            Ok(text)
+        }
+    };
     if request.cancelled.load(Ordering::SeqCst) {
         return Err("cancelled".into());
     }
@@ -404,10 +433,12 @@ fn run(
         return Err("speech_uncertain".into());
     }
     let validation_started = Instant::now();
-    let result = transcript(&fs::read(&path).map_err(|_| "speech_uncertain")?);
+    let result = decode(&fs::read(&path).map_err(|_| "speech_uncertain")?);
     timings.transcript_validation_ms = Some(validation_started.elapsed().as_millis() as u64);
-    if result.as_ref().err().map(String::as_str) != Some("speech_uncertain")
-        || request.cancelled.load(Ordering::SeqCst)
+    if !matches!(
+        result.as_ref().err().map(String::as_str),
+        Some("speech_uncertain" | "no_speech")
+    ) || request.cancelled.load(Ordering::SeqCst)
         || !crate::voice::session_unlocked()
         || !memory_ready(available_memory())
     {
@@ -451,7 +482,7 @@ fn run(
     }
     if let Ok(recovered) = fs::read(retry_json)
         .map_err(|_| "speech_uncertain".to_string())
-        .and_then(|bytes| transcript(&bytes))
+        .and_then(|bytes| decode(&bytes))
     {
         return Ok(recovered);
     }

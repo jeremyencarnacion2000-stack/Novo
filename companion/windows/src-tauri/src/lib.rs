@@ -751,6 +751,7 @@ pub fn run() {
             voice::voice_stop,
             voice_wake::voice_wake_wait,
             voice_wake::voice_wake_cancel,
+            voice_input::voice_check,
             voice_input::voice_input_start,
             voice_input::voice_input_finish,
             voice_input::voice_input_cancel,
