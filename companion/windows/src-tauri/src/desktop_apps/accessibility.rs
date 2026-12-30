@@ -175,6 +175,7 @@ impl ElementGrant {
     fn request(&self, mode: &str) -> Result<serde_json::Value, novo_account::SafeError> {
         let expected = self.control.toggle_state.as_deref();
         let desired = match (mode, expected) {
+            ("point", _) if self.control.enabled => None,
             ("focus", _) if self.control.can_focus => None,
             ("select", _) if self.control.selected == Some(false) => None,
             ("invoke", _) if self.control.can_invoke => None,
@@ -232,8 +233,12 @@ pub async fn apply(
     if !receipt.verified {
         return Err(novo_account::SafeError::new("unavailable"));
     }
-    if let Some([x, y]) = receipt.point {
-        let _ = super::pointer::show(grant.target, x, y);
+    if *ticket.cancelled.borrow() {
+        return Err(novo_account::SafeError::new("cancelled"));
+    }
+    let shown = receipt.point.is_some_and(|[x, y]| super::pointer::show(grant.target, x, y));
+    if mode == "point" && !shown {
+        return Err(novo_account::SafeError::new("unavailable"));
     }
     Ok(())
 }

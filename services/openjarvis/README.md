@@ -1,5 +1,7 @@
 # OpenJarvis en Novo
 
+Para la planificación de escritorio desde Companion 0.2.25, consulta [el complemento local de OpenJarvis y OpenUltron](LEEME.md). El flujo de proyectos que sigue conserva su contrato independiente.
+
 El primer flujo integrado es la **continuación de un proyecto desde el chat de Companion**. El Companion ejecuta y verifica la apertura de Windows con sus permisos habituales. La API de Novo autentica al dispositivo, recupera la evidencia autorizada por cuenta y proyecto, y delega la respuesta de lectura al agente de OpenJarvis. Su cliente MCP consulta una única instantánea privada del turno. El agente recibe identidades, tareas confirmadas y fuentes que fallaron. Novo conserva los permisos, la memoria, la interfaz, el historial y la reproducción.
 
 ## Arranque local

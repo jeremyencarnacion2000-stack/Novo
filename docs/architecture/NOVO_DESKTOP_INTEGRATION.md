@@ -1,5 +1,14 @@
 # Novo Companion · arquitectura de integración
 
+## 0.2.25 · Ejecución y planificación en Windows
+
+Las órdenes directas y las consultas de planificación usan la misma validación de aplicaciones y un único ejecutor nativo. Las secuencias habladas admiten hasta cuatro pasos. Una pestaña intermedia exige confirmación de su estado mediante UI Automation y una lectura nueva para el paso siguiente. Las invocaciones sin verificación de resultado terminan la secuencia. Las coincidencias ambiguas, la revocación y la cancelación frenan los pasos siguientes. El cursor comprueba que el punto esté sobre la ventana antes de aparecer. Para desplazar se valida una captura local reciente y se envía un evento de rueda al control de destino. La aceptación del evento no demuestra que cambió la posición.
+
+El [lanzador opcional](../../services/openjarvis/LEEME.md) inicia el servicio en 127.0.0.1 y entrega a Companion una credencial efímera. Sólo se aceptan rutas fijas y el cliente local desactiva las redirecciones y los proxies. Cada proveedor usa su propio OrchestratorAgent, cliente y servidor MCP y motor compatible con Ollama. Se autoriza una única lectura del catálogo, dos turnos y una propuesta de hasta seis pasos. La app valida el plan, vuelve a comprobar los permisos y espera aprobación. Una falla local no deriva la solicitud a la web. La autenticación de cuenta sigue en Novo.
+
+La referencia de Skydive se aplica a la interacción visual. La observación sigue limitada a ventanas autorizadas. No hay un flujo de vídeo global, control de teléfonos ni automatización de aplicaciones arbitrarias. No se ha empaquetado un modelo de inferencia.
+
+
 Actualizado el 28 de diciembre de 2026. Esta es la hoja de ruta del escritorio vinculada al estado del repositorio. El objetivo es llevar las capacidades del Cognitive Twin a Windows, con continuidad entre web, voz, aplicaciones y proyectos, y expresiones propias de Novo.
 
 ## Base histórica de la integración

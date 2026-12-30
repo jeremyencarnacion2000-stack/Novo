@@ -2,8 +2,8 @@ import type {DesktopAppChoice,DesktopWindowChoice,DesktopElementSnapshot,Desktop
 import type {NovoLocalContext,NovoAuthorization} from './novo-chat';
 export type DesktopAppId=string
 export type DesktopWindowAction='focus'|'minimize'|'maximize'|'restore'
-export type ControlTarget = {kind:'toggle';label:string;desired:'on'|'off'}|{kind:'invoke'|'select';label:string}|{kind:'set-text';label:string;value:string}
-export type DesktopCommand={target?:ControlTarget;appId:DesktopAppId;appName?:string;action:'open'|'inspect'|'capture'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
+export type ControlTarget = {kind:'toggle';label:string;desired:'on'|'off'}|{kind:'point'|'invoke'|'select';label:string}|{kind:'set-text';label:string;value:string}
+export type DesktopCommand={scroll?:'scroll-down'|'scroll-up';target?:ControlTarget;appId:DesktopAppId;appName?:string;action:'open'|'inspect'|'capture'|DesktopWindowAction;afterOpen?:DesktopWindowAction;projectName?:string;projectQuery?:'pendingTasks'}
 
 const aliases:Record<string,DesktopAppId>={
   'configuracion':'windows-settings','settings':'windows-settings','windows settings':'windows-settings',
@@ -27,17 +27,24 @@ export function parseDesktopCommand(text:string):DesktopCommand|null {
   const input=text.trim().replace(/^novo[,:]?\s+/i,'').replace(/[.!?]+$/,'').trim().replace(/\s+/g,' ')
   // A named control is only a request for inspection. A fresh, unique
   // match must still be reviewed by the user before any side effect.
+  const scroll=input.match(/^(baja|sube|despl[aá]zate (?:hacia )?(?:arriba|abajo)|haz scroll (?:hacia )?(?:arriba|abajo))(?: una (?:p[aá]gina|pantalla))? en (.{1,120})$/iu)
+  if(scroll){
+    const name=scroll[2].trim()
+    if(!name||/\s+(?:y|and)\s+|[\\/:;|&<>]|--/iu.test(name))return null
+    return {appId:alias(name)??name,action:'capture',scroll:/sube|arriba/i.test(scroll[1])?'scroll-up':'scroll-down'}
+  }
+  const point=input.match(/^(se[nñ][aá]la(?:me)?|ind[ií]came|mu[eé]strame d[oó]nde est[aá]|d[oó]nde est[aá]) (?:(?:el|la) (?:bot[oó]n|pesta[nñ]a|opci[oó]n) )?(.{1,100}?) en (.{1,120})$/iu)
   const press=input.match(/^(pulsa|presiona|haz clic en|haz click en|selecciona) (?:el botón )?(.{1,100}?) en (.{1,120})$/iu);
   const write=text.trim().replace(/^novo[,:]?\s+/i,'').match(/^escribe\s+["“]([^"“”]+)["”]\s+en\s+(.{1,100}?)\s+de\s+(.{1,120}?)\.?$/iu);
   const toggle=input.match(/^(activa|desactiva) (?:(?:el|la) )?(.{1,100}?) en (.{1,120})$/iu);
   const wifi=input.match(/^(activa|desactiva|enciende|apaga) (?:el )?wi[- ‑]?fi$/iu);
   if(wifi)return {action:'inspect',appId:'windows-settings',appName:'Configuración',target:{
     kind:'toggle',label:'Wi-Fi',desired:/^(activa|enciende)$/iu.test(wifi[1])?'on':'off'}};
-  const match=press??write??toggle;
+  const match=point??press??write??toggle;
   if(match){
     const name=match[3].trim(),label=match[2].trim();
     if(!name||!label||/\s+(?:y|and)\s+|[\\/:;|&<>]|--/iu.test(name+' '+label))return null;
-    const target:ControlTarget=toggle?{kind:'toggle',label,desired:normalize(toggle[1])==='activa'?'on':'off'}:write?{kind:'set-text',label,value:write[1]}:
+    const target:ControlTarget=point?{kind:'point',label}:toggle?{kind:'toggle',label,desired:normalize(toggle[1])==='activa'?'on':'off'}:write?{kind:'set-text',label,value:write[1]}:
       {kind:normalize(match[1])==='selecciona'?'select':'invoke',label};
     return {appId:alias(name)??name,action:'inspect',target,...(alias(name)==='windows-settings'?{appName:name}:{})};
   }
@@ -69,13 +76,15 @@ export function resolveControl(snapshot:DesktopElementSnapshot,target:ControlTar
   const matches=snapshot.controls.filter(item=>key(item.label)===key(target.label));
   if(matches.length!==1||!matches[0].enabled)return null;
   const item=matches[0];
+  if(target.kind==='point')return item;
   if(target.kind==='toggle')return item.toggleState&&item.toggleState!==target.desired?item:null;
   const allowed=target.kind==='invoke'?item.canInvoke:target.kind==='select'?item.selected===false:item.canSetText;
   return allowed?item:null;
 }
 // An exact allowlist of reversible display/navigation commands. Never infer
 // harmlessness from a partial match, a generated plan or a pixel coordinate.
-export function isRoutineControl(item:DesktopElementChoice,action:'toggle'|'select'|'invoke'|'set-text',context:string){
+export function isRoutineControl(item:DesktopElementChoice,action:ControlTarget['kind'],context:string){
+  if(action==='point')return item.enabled;
   if(!item.enabled||/wi[- ‑]?fi|bluetooth|vpn|network|redes|seguridad|security|permisos|privacy|privacidad|cuenta|account|settings|configuracion|pagos|payment/i.test(normalize(context)))return false;
   const name=normalize(item.label);
   if(action==='toggle')return item.role==='checkbox'&&!!item.toggleState&&
@@ -86,7 +95,7 @@ export function isRoutineControl(item:DesktopElementChoice,action:'toggle'|'sele
     /^(?:atras|volver|back|adelante|forward|acercar|alejar|zoom in|zoom out|ampliar vista|reducir vista|buscar|find|siguiente pagina|pagina anterior|next page|previous page|pausar|pause|silenciar|mute)$/.test(name);
 }
 export function localControlIntent(text:string){
-  return /^(?:novo[,:]?\s+)?(?:planifica(?:r)?\s*[: ].*?)?(?:activa |desactiva |(?:enciende|apaga) (?:el )?wi[- ‑]?fi|pulsa |presiona |haz clic[k]? en |selecciona |escribe\s+["“])/iu.test(text.trim());
+  return /^(?:novo[,:]?\s+)?(?:planifica(?:r)?\s*[: ].*?)?(?:se[nñ][aá]la(?:me)? |mu[eé]strame d[oó]nde est[aá] |despl[aá]zate |haz scroll |activa |desactiva |(?:enciende|apaga) (?:el )?wi[- ‑]?fi|pulsa |presiona |haz clic[k]? en |selecciona |escribe\s+["“])/iu.test(text.trim());
 }
 const alias=(name:string)=>Object.hasOwn(aliases,normalize(name))?aliases[normalize(name)]:undefined;
 const followUps:Record<string,DesktopWindowAction>={
@@ -95,7 +104,7 @@ const followUps:Record<string,DesktopWindowAction>={
 };
 export type DesktopStep='catalog'|'launch'|'windows'|'apply'|'project';
 interface DesktopOptions {
-  resolvedApp?:(id:string)=>void;
+  resolvedApp?:(id:string,name:string)=>void;
   projectAccess?:boolean;
   readAccess?:boolean;
   progress?:(step:DesktopStep)=>void;
@@ -110,6 +119,9 @@ export interface DesktopApi {
   desktopAppCatalog(refresh?:boolean,codexOnly?:boolean):Promise<DesktopAppChoice[]>;
   desktopAppOpen(appId:string,requestId?:string):Promise<{kind:string;focus?:'not_confirmed'}>;
   desktopAppWindows(appId:string):Promise<DesktopWindowChoice[]>;
+  desktopClickCapture?(captureId:string,requestId:string,x:number,y:number,operation:'scroll-down'|'scroll-up'):Promise<void>;
+  desktopCaptureDiscard?():Promise<void>;
+  desktopElementAction?(elementId:string,action:'select'|'toggle',requestId:string):Promise<void>;
   desktopCapture?(id:string,requestId:string):Promise<DesktopWindowImage>;
   desktopElements(id:string,requestId:string):Promise<DesktopElementSnapshot>;
   desktopWindowAction(id:string,action:DesktopWindowAction,requestId?:string):Promise<void>;
@@ -180,6 +192,21 @@ export async function captureDesktopWindow(api:DesktopApi,window:DesktopWindowCh
   }catch{return {response:'No pude capturar esta ventana. Comprueba sus permisos, que no esté minimizada y que Windows admita la captura.'};}
 }
 
+// A scroll uses a fresh local frame, never a model-supplied coordinate. The
+// native executor checks the frame again before targeting the window.
+export async function scrollWindow(api:DesktopApi,window:DesktopWindowChoice,direction:NonNullable<DesktopCommand['scroll']>,requestId:string,current:()=>boolean):Promise<DesktopResult>{
+  if(!api.desktopClickCapture||!api.desktopCaptureDiscard)return {response:'No está disponible el desplazamiento local.'};
+  const result=await captureDesktopWindow(api,window,requestId,current);
+  try{
+    const image=result.image;
+    if(!current())return {response:'Acción cancelada.'};
+    if(!image?.id||!image.canClick)return {response:'No pude verificar una superficie desplazable de esa ventana.'};
+    await api.desktopClickCapture(image.id,requestId,Math.floor(image.width/2),Math.floor(image.height/2),direction);
+    return {response:'Envié el desplazamiento hacia '+(direction==='scroll-down'?'abajo':'arriba')+'. Comprueba la posición en la ventana.',confirmed:true};
+  }catch{return {response:'No pude verificar el destino del desplazamiento. No lo repetí.'};}
+  finally{await api.desktopCaptureDiscard().catch(()=>{});}
+}
+
 export async function executeDesktopCommand(api:DesktopApi,command:DesktopCommand,current:()=>boolean,requestId?:string,options:DesktopOptions={}):Promise<DesktopResult>{
   if(!current())return {response:'Acción cancelada.'};
   options.progress?.('catalog');
@@ -192,7 +219,7 @@ export async function executeDesktopCommand(api:DesktopApi,command:DesktopComman
   const app=matches[0];
   if(!app.available)return {response:'Esa app no está instalada en este PC.'};
   if(command.action==='open'?(!app.canOpen||(command.afterOpen&&!app.canControl)):!app.canControl)return {response:'Esta acción está excluida para esa app. Puedes cambiarla en Configuración → Asistente.'};
-  options.resolvedApp?.(app.id);
+  options.resolvedApp?.(app.id,app.name);
   if(command.action==='inspect'||command.action==='capture'){
     if(!app.canRead||!options.readAccess)return {response:'Para inspeccionar esta app, habilita la lectura y el control en Configuración → Asistente y en los permisos de la cuenta.'};
     if(!requestId)return {response:'No se inició la inspección.'};
@@ -203,6 +230,7 @@ export async function executeDesktopCommand(api:DesktopApi,command:DesktopComman
       if(!windows.length||windows.some(w=>!w.id||w.appId!==app.id))return {response:'No encontré una ventana verificable de esa app.'};
       if(windows.length>1)return {response:'Hay varias ventanas abiertas. Elige cuál quieres inspeccionar.',windows};
       options.progress?.('apply');
+      if(command.action==='capture'&&command.scroll)return scrollWindow(api,windows[0],command.scroll,requestId,current);
       return command.action==='capture'?captureDesktopWindow(api,windows[0],requestId,current):inspectDesktopWindow(api,windows[0],requestId,current);
     }catch{return {response:'No pude inspeccionar esta aplicación.'};}
   }
@@ -264,6 +292,7 @@ export function parseDesktopPlan(text:string):DesktopCommand[]|null{
 }
 export function describeDesktopStep(command:DesktopCommand){
   const verbs={open:'Abrir',focus:'Enfocar',minimize:'Minimizar',maximize:'Maximizar',restore:'Restaurar',inspect:'Inspeccionar',capture:'Capturar'};
+  if(command.scroll)return (command.scroll==='scroll-down'?'Bajar en ':'Subir en ')+(command.appName??command.appId);
   if(command.target)return 'Revisar «'+command.target.label+'» en '+(command.appName??command.appId);
   return verbs[command.action]+' '+(command.appName??command.appId)+(command.afterOpen?' → '+verbs[command.afterOpen]:'')+(command.projectName?' → consultar '+command.projectName:'');
 }
@@ -281,13 +310,27 @@ export async function executeDesktopPlan(api:DesktopApi,commands:DesktopCommand[
     if(cmd.action==='open'?!app.canOpen||(cmd.afterOpen&&!app.canControl):!app.canControl)return {response:'No inicié la secuencia. Falta permiso para '+app.name};
     if((cmd.action==='inspect'||cmd.action==='capture')&&(!app.canRead||!access.readAccess))return {response:'No inicié la secuencia. Falta permiso de lectura para '+app.name};
     if(cmd.projectName&&!access.projectAccess)return {response:'No inicié la secuencia. Falta permiso para consultar el proyecto.'};
-    ids.push({...cmd,appId:app.id});
+    ids.push({...cmd,appId:app.id,appName:app.name});
   }
   const receipts:string[]=[];
   for(const [index,cmd] of ids.entries()){
     if(!current())return {response:receipts.join(' ')+' Secuencia cancelada.'};
     onStep(index+1,ids.length);
     const result=await executeDesktopCommand(api,cmd,current,requestId(),options(cmd));
+    if(index<ids.length-1 && (cmd.action==='inspect'||cmd.action==='capture')){
+      // Only an explicit, reversible UIA state transition can authorize the
+      // next observation. Invoke only acknowledges dispatch, never an outcome.
+      const t=cmd.target;
+      const item=result.elements&&t&&resolveControl(result.elements,t);
+      const stopped={response:receipts.join(' ')+' Detuve la secuencia antes de un control ambiguo, sensible o sin verificar.'};
+      if(cmd.action!=='inspect'||!t||!item||(t.kind!=='select'&&t.kind!=='toggle')||
+          !isRoutineControl(item,t.kind,cmd.appName??cmd.appId)||!api.desktopElementAction||!current())return stopped;
+      try{
+        await api.desktopElementAction(item.id,t.kind,requestId());
+        receipts.push((index+1)+'. Windows confirmó el cambio en «'+item.label+'».');
+      }catch{return {response:receipts.join(' ')+' No se confirmó el control. No repetí el paso.'};}
+      continue;
+    }
     receipts.push((index+1)+'. '+result.response);
     // No automatic continuation after ambiguous targets, stale observations,
     // unverified OS state, or failed web-project context.

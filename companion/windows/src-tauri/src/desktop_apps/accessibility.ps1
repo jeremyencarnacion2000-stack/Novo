@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $req = [Console]::In.ReadToEnd() | ConvertFrom-Json
-if ($req.mode -notin @('inspect','focus','toggle','select','invoke','set-text')) { throw 'invalid_request' }
+if ($req.mode -notin @('inspect','point','focus','toggle','select','invoke','set-text')) { throw 'invalid_request' }
 $targetPid = [int]$req.targetPid
 $hwnd = [IntPtr]::new([long]$req.hwnd)
 function Get-Root {
@@ -108,7 +108,10 @@ try {
         $receipt.point = @([int]($rect.Left + $rect.Width / 2), [int]($rect.Top + $rect.Height / 2))
     }
 } catch { }
-if ($req.mode -eq 'focus') {
+if ($req.mode -eq 'point') {
+    if (!$receipt.point) { throw 'unsupported_action' }
+    # No focus, selection or input. Rust verifies the foreground hit before drawing.
+} elseif ($req.mode -eq 'focus') {
     if (!$selected.row.canFocus -or !$c.IsKeyboardFocusable) { throw 'unsupported_action' }
     $node.SetFocus()
     if (!$node.Current.HasKeyboardFocus) { throw 'unconfirmed_action' }

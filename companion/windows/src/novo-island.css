@@ -238,3 +238,12 @@ button.novo-mode { border:1px solid #ffffff12; cursor:pointer; font-family:var(-
 button.novo-mode:not(:disabled):hover { background:#273632; color:#a1ffdf; }
 button.novo-mode[aria-pressed="true"] { background:#10392e; color:#b2ffe4; border-color:#4ce9aa44; }
 button.novo-mode:disabled { cursor:default; }
+
+.novo-planners {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:7px}
+.novo-planners button {font-size:11px;white-space:nowrap}
+.novo-chat-link.novo-stop-desktop {
+  display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:20px;
+  background:#492522;color:#ffb3a9;font-weight:600;
+}
+.novo-stop-desktop::before {content:'';width:8px;height:8px;background:currentColor;border-radius:2px}
+.novo-stop-desktop:hover {background:#632923}
