@@ -139,7 +139,7 @@ export class Island {
         if (!keepClock && !this.wasInIsland && State.mode === 'compact') this.fsm.mouseLeft();
       }
       const hold = State.mode === 'expanded' && (State.editingAgenda ||
-        (State.view === 'prompt' && (State.voiceSession || State.voiceCaptureActive || State.voiceSpeaking || State.voiceDraftBlocked || State.desktopChoiceOpen)));
+        (State.view === 'prompt' && (State.desktopRunning || State.voiceSession || State.voiceCaptureActive || State.voiceSpeaking || State.voiceDraftBlocked || State.desktopChoiceOpen)));
       if (held !== hold) {
         held = hold;
         this.fsm.pinned = hold || State.isPinned;

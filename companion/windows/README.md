@@ -1,6 +1,12 @@
 # Novo Companion para Windows
 
-Versión de Windows **0.2.24**.
+Versión de Windows **0.2.25**.
+
+## Control de escritorio
+
+Desde Cuenta Novo, prueba «Abre Editor, maximízalo y señala el botón Buscar», «Ahora pulsa Buscar» y «Baja en Chrome». Sustituye Editor por el nombre de una app autorizada que muestre ese control. «Escribe en Nombre de Editor el texto Ana» prepara una sustitución para revisión. El dictado mediante el botón de micrófono sigue creando borradores. Usa **Detener** o, con activación por voz habilitada, «Novo cancela» para interrumpir las operaciones pendientes. Las acciones ya entregadas a Windows no se deshacen.
+
+«Organiza mi escritorio para estudiar» ofrece propuestas de Novo web o de los [planificadores locales opcionales](../../services/openjarvis/LEEME.md). El plan requiere revisión. Las órdenes directas no requieren instalar los planificadores.
 
 Al iniciar un bloque aparece la cuenta atrás. La flecha superior lo minimiza. El aro de la cápsula pausa o reanuda el reloj y el tiempo abre la vista completa. Para volver a tus tareas, pulsa Agenda. Las órdenes de voz mantienen la conversación abierta y muestran el reloj al minimizar.
 

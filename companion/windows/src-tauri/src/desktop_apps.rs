@@ -819,7 +819,7 @@ pub async fn desktop_element_action(
     if window.label() != "island"
         || uuid::Uuid::parse_str(&element_id).is_err()
         || uuid::Uuid::parse_str(&request_id).is_err()
-        || !["focus", "toggle", "select", "invoke", "set-text"].contains(&action.as_str())
+        || !["point", "focus", "toggle", "select", "invoke", "set-text"].contains(&action.as_str())
     {
         return Err(novo_account::SafeError::new("invalid_request"));
     }

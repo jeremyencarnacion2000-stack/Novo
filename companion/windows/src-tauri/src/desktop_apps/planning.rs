@@ -42,11 +42,20 @@ fn invalid() -> novo_account::SafeError {
     novo_account::SafeError::new("invalid_request")
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Planner {
+    Novo,
+    Openjarvis,
+    Openultron,
+}
+
 #[tauri::command]
 pub async fn desktop_plan(
     window: tauri::WebviewWindow,
     shared: State<'_, Shared>,
     goal: String,
+    planner: Option<Planner>,
     request_id: String,
 ) -> Result<DesktopProposal, novo_account::SafeError> {
     if window.label() != "island"
@@ -101,10 +110,35 @@ pub async fn desktop_plan(
             return Err(novo_account::SafeError::new("cancelled"));
         }
         let fetch = async {
-            let response = novo_account::client(25)?
-                .post(format!("{}/api/companion/desktop/plan", access.origin))
-                .header("X-Novo-Device-Id", &access.device_id)
-                .bearer_auth(&access.token)
+            // Never send account credentials to a local inference process, or
+            // retry a local-only goal on the web after a connection failure.
+            let request = if let Some(local @ (Planner::Openjarvis | Planner::Openultron)) = planner
+            {
+                let token = std::env::var("NOVO_OPENJARVIS_DESKTOP_TOKEN")
+                    .ok()
+                    .filter(|s| {
+                        (32..=256).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_graphic())
+                    })
+                    .ok_or_else(|| novo_account::SafeError::new("unavailable"))?;
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .timeout(std::time::Duration::from_secs(23))
+                    .build()
+                    .map_err(|_| invalid())?
+                    .post(if matches!(local, Planner::Openultron) {
+                        "http://127.0.0.1:8764/v1/novo/ultron-plan"
+                    } else {
+                        "http://127.0.0.1:8764/v1/novo/desktop-plan"
+                    })
+                    .bearer_auth(token)
+            } else {
+                novo_account::client(25)?
+                    .post(format!("{}/api/companion/desktop/plan", access.origin))
+                    .header("X-Novo-Device-Id", &access.device_id)
+                    .bearer_auth(&access.token)
+            };
+            let response = request
                 .json(&body)
                 .send()
                 .await
@@ -129,6 +163,10 @@ pub async fn desktop_plan(
                     .clarification
                     .as_ref()
                     .is_none_or(|s| s.trim().is_empty() || s.chars().count() > 300))
+            || plan
+                .clarification
+                .as_ref()
+                .is_some_and(|s| s.chars().any(char::is_control))
             || (!plan.steps.is_empty() && plan.clarification.is_some())
         {
             return Err(invalid());

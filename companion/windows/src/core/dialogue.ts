@@ -29,6 +29,8 @@ function request(raw:string){
     .replace(/^(?:pongas|poner|ponerme|ponme)\s+/iu,'pon ')
     .replace(/^(?:pauses|pausar|pausarme)\s+/iu,'pausa ')
     .replace(/^(?:reanudes|reanudar)\s+/iu,'reanuda ')
+    .replace(/^(?:se[nñ]alar(?:me)?|se[nñ]ales)\s+/iu,'señala ')
+    .replace(/^(?:bajar|bajes)\s+/iu,'baja ').replace(/^(?:subir|subas)\s+/iu,'sube ')
     .replace(/^(?:pulsar|pulses)\s+/iu,'pulsa ')
     .replace(/^(?:presionar|presiones)\s+/iu,'presiona ')
     .replace(/^(?:hacer|hagas) clic[k]? en\s+/iu,'haz clic en ')
@@ -51,10 +53,15 @@ function desktop(text:string,id?:string):Intent{
   const s=plain(text)
   for(const [pattern,action] of references)if(pattern.test(s))
     return id?{command:{appId:id,action}}:{clarify:'¿Qué aplicación quieres que cambie? Dime la acción y el nombre.'}
-  if(id&&/^(?:pulsa|presiona|haz clic en|selecciona) (?:el boton )?(?:atras|adelante|volver|inicio|vista|calendario|acercar|alejar|buscar)$/u.test(s)){
-    return {command:parseDesktopCommand(text+' en '+id)??undefined}
+  const explicit=parseDesktopCommand(text)
+  if(explicit)return {command:explicit}
+  if(id&&/^(?:pulsa |presiona |haz clic[k]? en |selecciona |senala(?:me)? |muestrame donde esta |donde esta |desplazate |haz scroll |(?:baja|sube)(?: una pagina)?$|(?:activa|desactiva) (?:el )?(?:ajuste de linea|barra de estado)$)/u.test(s)
+    && !/\s+en\s+\S+.+\s+en\s+|[“”"«»]|[,;]|\b(?:luego|despues|excepto|pero|si|no)\b/iu.test(s)){
+    // An opaque catalog ID is never parsed as a free-form application name.
+    const implicit=parseDesktopCommand(text+' en Destino')
+    if(implicit?.appId==='Destino'&&(implicit.target||implicit.scroll))return {command:{...implicit,appId:id}}
   }
-  return {command:parseDesktopCommand(text)??undefined}
+  return {}
 }
 
 function simple(s:string,topic?:Topic):Intent{
@@ -86,7 +93,7 @@ function simple(s:string,topic?:Topic):Intent{
   }
   const intent=desktop(s,topic?.kind==='app'?topic.id:undefined)
   if(intent.command||intent.clarify)return intent
-  if(localControlIntent(s)||/^escribe\s/iu.test(s))
+  if(localControlIntent(s)||/^(?:baja|sube)(?: una pagina)?$/.test(normalized)||/^escribe\s/iu.test(s))
     return {clarify:'Indica el control y la app. Para escribir, pon el texto entre comillas. La solicitud se quedó en este PC.'}
   if(/^(?:organiza|organizar|prepara|preparar|ordena|acomoda|distribuye) (?:mi |mis |el |las )?(?:escritorio|ventanas|espacio de trabajo|aplicaciones)(?: |$)/.test(normalized))
     return {planGoal:s}
@@ -113,23 +120,36 @@ export class Dialogue {
     if(start&&!start[1])return {listen:true}
     if(start)text=request(start[1])
     const normalized=plain(text)
+    // Spoken text is literal, even if it contains another imperative. It stays
+    // local and always goes through the one-use field replacement review.
+    const field=text.match(/^escribe en (.{1,100}?) de (.{1,120}?) (?:el (?:texto|mensaje)|lo siguiente)[:, ]+(.{1,512})$/iu)
+    if(field){
+      const command=parseDesktopCommand('escribe "texto" en '+field[1]+' de '+field[2])
+      if(command?.target?.kind==='set-text'&&field[3].trim())
+        return {command:{...command,target:{...command.target,value:field[3].trim()}},listen:!!start}
+      return {clarify:'No identifiqué el campo y la aplicación. El texto se quedó en este PC.'}
+    }
     if(/^(?:eso es todo|gracias eso es todo|termina la conversacion|deja de escuchar|fin de la conversacion|hasta luego|silencio|para|cancela|cancelar|nada mas|listo,? gracias)$/.test(normalized))
       return {close:true}
     if(/^(?:no |nunca |evita |sin |si |cuando |como |que pasa si )/.test(normalized)&&!/^como (?:va|esta) /.test(normalized))return {}
     // Preserve explicit plan consent and never treat text inside a plan as a direct request.
     if(/^(?:planifica|planificar|plan|secuencia)[: ]/.test(normalized))return {}
-    // Only directly requested, reversible window steps can skip plan review.
-    const parts=text.split(/\s*(?:,?\s+y(?: luego| despues| después)?\s+|,\s*(?:luego |despu[eé]s )?|;\s*|\.\s+)(?=(?:abre|abrir|enfoca|minim[ií]za|maxim[ií]za|rest[aá]ura|trae|ponl|ahora |cambia a ))/iu)
+    // Only explicit local steps. A sensitive final control still requires its own review.
+    if(/^(?:abre|abrir|enfoca|maximiza|minimiza|restaura) .+(?: y |, |; )(?:luego |despues )?(?:apaga|enciende|activa|desactiva|borra|elimina|envia|escribe|compra|paga) /.test(normalized))
+      return {clarify:'No inicié la secuencia. Pídeme esa acción por separado para revisar el destino.'}
+    const parts=text.split(/\s*(?:,?\s+y(?: luego| despues| después)?\s+|,\s*(?:luego |despu[eé]s )?|;\s*|\.\s+)(?=(?:abre|abrir|enfoca|minim[ií]za|maxim[ií]za|rest[aá]ura|trae|ponl|ahora |cambia a |selecciona |pulsa |presiona |haz clic|se[nñ][aá]la|mu[eé]strame d[oó]nde|inspecciona |captura |baja\b|sube\b|despl[aá]zate |haz scroll ))/iu)
     if(parts.length>1&&!/["“”«»]/.test(text)){
       const sequence:DesktopCommand[]=[]
       let id=this.topic?.kind==='app'?this.topic.id:undefined
-      for(const part of parts){
+      for(const [index,part] of parts.entries()){
         const step=desktop(request(part),id).command
-        if(!step||step.projectName||step.target||step.action==='capture'||step.action==='inspect'||sequence.length>=4)
+        const intermediate=index<parts.length-1
+        if(!step||step.projectName||sequence.length>=4||
+          (intermediate&&(step.action==='capture'||(step.action==='inspect'&&step.target?.kind!=='select'))))
           return {clarify:'No inicié la secuencia. Dime hasta cuatro acciones de ventana, una tras otra.'}
         sequence.push(step);id=step.appId
       }
-      if(sequence.length===2&&sequence[0].action==='open'&&sequence[1].appId===sequence[0].appId&&sequence[1].action!=='open'&&!sequence[0].afterOpen)
+      if(sequence.length===2&&sequence[0].action==='open'&&sequence[1].appId===sequence[0].appId&&!['open','capture','inspect'].includes(sequence[1].action)&&!sequence[0].afterOpen)
         return {command:{...sequence[0],afterOpen:sequence[1].action as DesktopWindowAction},listen:!!start}
       return {sequence,listen:!!start}
     }
