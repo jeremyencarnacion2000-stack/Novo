@@ -379,6 +379,7 @@ pub async fn voice_input_start(
     app: tauri::AppHandle,
     request_id: String,
     wake_id: Option<String>,
+    hands_free: Option<bool>,
 ) -> Result<(), String> {
     if uuid::Uuid::parse_str(&request_id).is_err() {
         return Err("invalid_speech_request".into());
@@ -389,11 +390,11 @@ pub async fn voice_input_start(
         let clip = wake_id
             .map(|id| crate::voice_wake::take_phrase(&app, &id))
             .transpose()?;
-        native::start(app, request_id, clip)
+        native::start(app, request_id, clip, hands_free.unwrap_or(false))
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, wake_id);
+        let _ = (app, wake_id, hands_free);
         Err("speech_unavailable".into())
     }
 }

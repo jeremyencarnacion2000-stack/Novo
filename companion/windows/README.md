@@ -10,7 +10,7 @@ El instalador incluye Whisper Base y reserva Tiny para equipos con menos de 1132
 
 Para usar un modelo mayor, pulsa **Verificar voz → Activar Whisper Small**. La primera descarga, desde Hugging Face, ocupa 190 MB. Se comprueba su tamaño y SHA-256 antes de activarlo y de usarlo. Small requiere 1664 MiB disponibles y puede ser más lento en CPU. Si la memoria baja se elige Base o Tiny. **Volver al modelo incluido** desactiva Small y conserva la copia local. El modelo usa la misma licencia de Whisper indicada en VOICE-LICENSES.txt.
 
-La conversación manos libres y el botón de dictado siguen separados. Si tu equipo solo detecta la palabra de activación, di «Novo», espera el tono y habla. La detección de la palabra depende del reconocedor de Windows instalado.
+La conversación manos libres y el botón de dictado siguen separados. Las peticiones breves en español usan una lista fija de nombres de aplicaciones y términos del escritorio como contexto. La lista no contiene instrucciones ni la palabra de activación. El dictado manual y el segundo intento no usan esa lista. Si tu equipo solo detecta la palabra de activación, di «Novo», espera el tono y habla. La detección de la palabra depende del reconocedor de Windows instalado.
 
 ## Control de escritorio
 

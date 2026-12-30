@@ -77,7 +77,7 @@ export class CompanionDictation {
     void this.ready.then(async()=>{
       if(this.disposed||this.id!==id)return;
       if(!this.available)throw new Error('speech_unavailable');
-      await Bridge.voiceInputStart(id,source==='wake'?wakeId:undefined);
+      await Bridge.voiceInputStart(id,source==='wake'?wakeId:undefined,source==='wake');
     }).catch(error=>{
       if(this.disposed||this.id!==id)return;
       this.id=null;this.phase='idle';this.callbacks.listening(false);

@@ -43,6 +43,7 @@ test('combined wake passes one opaque reference into the native capture and reus
   waits[0].resolve('phrase');await flush();
   const request=sent('voice_input_start').at(-1);
   assert.equal(request.wakeId,waits[0].args.requestId);
+  assert.equal(request.handsFree,true);
   emit('novo-voice-input',{requestId:request.requestId,state:'processing'});
   const final={requestId:request.requestId,state:'finished',text:'¿Me abres Editor?'};
   emit('novo-voice-input',final);emit('novo-voice-input',final);await flush();

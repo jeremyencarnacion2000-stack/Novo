@@ -126,6 +126,7 @@ pub(super) fn start(
     app: tauri::AppHandle,
     id: String,
     clip: Option<Vec<i16>>,
+    hands_free: bool,
 ) -> Result<(), String> {
     if !enabled(&app) {
         return Err("speech_disabled".into());
@@ -180,7 +181,7 @@ pub(super) fn start(
                     }
                 });
             let result = if monitor.is_ok() {
-                run(&app, &worker, &mut timings, clip)
+                run(&app, &worker, &mut timings, clip, hands_free)
             } else {
                 Err("speech_unavailable".into())
             };
@@ -364,11 +365,48 @@ fn decoder_args(resources: &Path, files: &Files, model: &Path, language: &str) -
     args
 }
 
+// A vocabulary prior, not a grammar: no imperative verbs, wake word, amounts,
+// filenames, clipboard contents or dynamic application names in the prompt.
+const DESKTOP_WORDS:&str="Escritorio de Windows: Calculadora, Bloc de notas, Explorador de archivos, Google Chrome, Microsoft Edge, Configuración, Spotify, Visual Studio Code, Codex, ChatGPT, calendario, temporizador, recordatorio, ventana y pestaña.";
+
+fn desktop_hint(args: &mut Vec<String>, hands_free: bool, language: &str, n: usize) -> bool {
+    if !hands_free || language != "es" || n > 8 * 16000 {
+        return false;
+    }
+    args.splice(0..0, ["--prompt".to_owned(), DESKTOP_WORDS.to_owned()]);
+    true
+}
+
+fn prompt_echo(text: &str) -> bool {
+    let clean = text.to_lowercase();
+    let clean = clean.trim_matches(|c: char| !c.is_alphanumeric());
+    clean.chars().count() >= 5
+        && (DESKTOP_WORDS.to_lowercase().contains(clean)
+            || clean.contains("escritorio de windows:")
+            || clean.contains("escritorio de windows,"))
+}
+
+#[test]
+fn prompt_is_not_an_instruction_and_never_seeds_a_wake_or_draft() {
+    let mut args = vec!["--vad".to_string()];
+    assert!(!desktop_hint(&mut args, false, "es", 8000));
+    assert!(!desktop_hint(&mut args, true, "en", 8000));
+    assert!(!desktop_hint(&mut args, true, "es", 160000));
+    assert!(desktop_hint(&mut args, true, "es", 8000));
+    assert!(!DESKTOP_WORDS.to_lowercase().contains("novo"));
+    assert!(prompt_echo(DESKTOP_WORDS));
+    assert!(prompt_echo("Calculadora, Bloc de notas."));
+    assert!(!prompt_echo("No."));
+    assert!(!prompt_echo("No abras la calculadora."));
+    assert!(!prompt_echo("Abre la calculadora."));
+}
+
 fn run(
     app: &tauri::AppHandle,
     request: &Request,
     timings: &mut crate::voice_metrics::PipelineTimings,
     clip: Option<Vec<i16>>,
+    hands_free: bool,
 ) -> Result<String, String> {
     if !memory_ready(available_memory()) {
         return Err("speech_memory_low".into());
@@ -416,8 +454,11 @@ fn run(
         captured?
     };
     let (language, retry_language) = input_languages(selected, spanish_ui, samples.len());
-    let decode = |bytes: &[u8]| {
+    let decode = |bytes: &[u8], hinted: bool| {
         let text = transcript(bytes)?;
+        if hinted && prompt_echo(&text) {
+            return Err("speech_uncertain".into());
+        }
         if combined {
             phrase::command(text)
         } else {
@@ -469,6 +510,7 @@ fn run(
     )
     .map_err(|_| "speech_unavailable")?;
     let mut args = decoder_args(&resources, &files, &path, language);
+    let hinted = desktop_hint(&mut args, hands_free, language, samples.len());
     let started = Instant::now();
     let output = crate::project_work::process::run_guarded_diagnostics(
         &resources.join("whisper-cli.exe"),
@@ -489,7 +531,7 @@ fn run(
         return Err("speech_uncertain".into());
     }
     let validation_started = Instant::now();
-    let result = decode(&fs::read(&path).map_err(|_| "speech_uncertain")?);
+    let result = decode(&fs::read(&path).map_err(|_| "speech_uncertain")?, hinted);
     timings.transcript_validation_ms = Some(validation_started.elapsed().as_millis() as u64);
     if !matches!(
         result.as_ref().err().map(String::as_str),
@@ -503,7 +545,10 @@ fn run(
 
     // Reuse only this request's PCM, locally, and preserve the original result
     // unless the second decode passes the same confidence check.
-    if enhanced.is_none() && language == retry_language {
+    if hinted {
+        args.drain(..2);
+    }
+    if !hinted && enhanced.is_none() && language == retry_language {
         return result;
     }
     if model == precision::FILE && (!precision::ready() || !precision::selected()) {
@@ -556,7 +601,7 @@ fn run(
     }
     if let Ok(recovered) = fs::read(retry_json)
         .map_err(|_| "speech_uncertain".to_string())
-        .and_then(|bytes| decode(&bytes))
+        .and_then(|bytes| decode(&bytes, false))
     {
         return Ok(recovered);
     }
@@ -1132,6 +1177,7 @@ mod fixture_acceptance {
                             .unwrap();
                         args.drain(start..start + 6);
                     }
+                    let hinted = desktop_hint(&mut args, command && current, "es", heard.len());
                     let audio = if current {
                         conditioning::pad(enhanced.as_deref().unwrap_or(&heard))
                     } else {
@@ -1152,7 +1198,15 @@ mod fixture_acceptance {
                         String::from_utf8_lossy(&output.stderr)
                     );
                     let json = fs::read(&path).unwrap();
-                    let result = transcript(&json);
+                    let result = transcript(&json).and_then(|text| {
+                        if hinted && prompt_echo(&text) {
+                            return Err("speech_uncertain".into());
+                        }
+                        if locale == "wake" {
+                            phrase::command(text.clone())?;
+                        }
+                        Ok(text)
+                    });
                     // Fixed public test samples only. Report unfiltered output separately
                     // so a rejected sentence is not counted as an accurate recognition.
                     let fixture = serde_json::from_slice::<serde_json::Value>(&json).unwrap()
