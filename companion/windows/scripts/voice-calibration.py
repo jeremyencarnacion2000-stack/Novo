@@ -210,7 +210,7 @@ def compare(audio, language, expected, resources, directory, model_name='tiny', 
         'base':'422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898',
         'small':'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
         'tiny-q8':'c2085835d3f50733e2ff6e4b41ae8a2b8d8110461e18821b09a15c40c42d1cca'}
-    model_root = resources if model_name == 'tiny' else models_dir or ROOT/'.tmp'/'voice-calibration'
+    model_root = resources if model_name in ('tiny','base') and not models_dir else models_dir or ROOT/'.tmp'/'voice-calibration'
     model = model_root/('ggml-tiny-q8_0.bin' if model_name=='tiny-q8' else 'ggml-'+model_name+'-q5_1.bin')
     with model.open('rb') as stream:
         model_hash = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -328,7 +328,7 @@ def main():
     parser.add_argument('--language', choices=['es','en']); parser.add_argument('--expected')
     parser.add_argument('--resources', type=Path, default=ROOT/'resources'/'voice')
     parser.add_argument('--report', type=Path); parser.add_argument('--keep-audio', type=Path)
-    parser.add_argument('--model', choices=['tiny','tiny-q8','base','small'], default='tiny')
+    parser.add_argument('--model', choices=['tiny','tiny-q8','base','small'], default='base')
     parser.add_argument('--profile', choices=['baseline','tune','context','performance','screen','resident','incremental'], default='baseline')
     parser.add_argument('--repeats',type=int,choices=range(1,6),default=1)
     parser.add_argument('--models-dir',type=Path,default=ROOT/'.tmp'/'voice-calibration')

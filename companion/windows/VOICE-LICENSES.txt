@@ -1,4 +1,4 @@
-Local speech resources. Whisper tiny multilingual q5_1 and Silero VAD 6.2.0.
+Local speech resources. Whisper base and tiny multilingual q5_1 and Silero VAD 6.2.0.
 Pinned resources and source revisions: voice-resources.lock.json
 
 ggml-org/whisper.cpp (d1be6fde11ac6e0407606b4e42fe72d34add8037)

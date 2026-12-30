@@ -3,8 +3,9 @@ import { Bridge, onEvent } from './bridge';
 import { State } from './state';
 import { t } from '../i18n/i18n';
 type DictationSource = 'manual' | 'wake' | 'test';
-interface Callbacks { transcript(text:string,recognized?:boolean,source?:DictationSource):void; listening(active:boolean,source?:DictationSource):void; stopped?():void; preparing?():void; processing?():void; error(code:DictationError):void }
-interface InputEvent { requestId:string; state:'listening'|'processing'|'finished'|'error'|'stopped'; text?:string; code?:string; emittedAtMs?:number }
+type Signal = 'quiet'|'silent'|'clipped';
+interface Callbacks { signal?(level?:Signal):void; transcript(text:string,recognized?:boolean,source?:DictationSource):void; listening(active:boolean,source?:DictationSource):void; stopped?():void; preparing?():void; processing?():void; error(code:DictationError):void }
+interface InputEvent { signal?:Signal; requestId:string; state:'listening'|'processing'|'finished'|'error'|'stopped'; text?:string; code?:string; emittedAtMs?:number }
 const errors:Record<string,DictationError>={speech_memory_low:'memory',speech_resources_missing:'resources',speech_resources_invalid:'resources',microphone_unavailable:'permission',no_speech:'no-speech',speech_uncertain:'uncertain',speech_disabled:'disabled',speech_busy:'busy',session_unavailable:'session'};
 
 function isRepeatedFragment(text: string, source: DictationSource): boolean {
@@ -48,6 +49,7 @@ export class CompanionDictation {
       }
       if(event.state==='processing'){this.phase='processing';this.callbacks.processing?.();return;}
       const source=this.source;
+      if(source==='test')this.callbacks.signal?.(event.signal);
       this.id=null;this.phase='idle';this.callbacks.listening(false);
       if(event.state==='finished'){
         const text=event.text?.trim();
@@ -75,7 +77,7 @@ export class CompanionDictation {
     void this.ready.then(async()=>{
       if(this.disposed||this.id!==id)return;
       if(!this.available)throw new Error('speech_unavailable');
-      await Bridge.voiceInputStart(id,source==='wake'?wakeId:undefined);
+      await Bridge.voiceInputStart(id,source==='wake'?wakeId:undefined,source==='wake');
     }).catch(error=>{
       if(this.disposed||this.id!==id)return;
       this.id=null;this.phase='idle';this.callbacks.listening(false);

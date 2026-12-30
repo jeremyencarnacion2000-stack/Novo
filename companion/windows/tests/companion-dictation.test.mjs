@@ -24,6 +24,7 @@ test('local speech fills the existing draft without cloud speech or sending chat
   await tick(); input.start('Revisar'); await tick();
   const start = calls.find(([name]) => name === 'voice_input_start');
   assert.ok(start, 'explicit mic start must reach the native local worker');
+  assert.equal(start[1].handsFree,undefined);
   emit('novo-voice-input', { requestId: start[1].requestId, state: 'processing' });
   assert.equal(input.isListening, true);
   emit('novo-voice-input', { requestId: start[1].requestId, state: 'finished', text: 'mis tareas' });

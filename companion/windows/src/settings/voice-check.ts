@@ -12,19 +12,29 @@ export function voiceCheck(settings:Settings){
   const speaker=h('button',{type:'button',text:'Escuchar voz',class:'novo-check-speaker'});
   const report=h('p',{class:'hint novo-check-report',role:'status',hidden:true});
   const feedback=h('p',{class:'hint novo-check-feedback',role:'status',hidden:true});
-  const el=h('div',{class:'novo-voice-check'},h('div',{class:'row'},check,mic,speaker),report,feedback);
+  let precisionEnabled=false,downloading=false;
+  const precision=h('button',{type:'button',class:'novo-check-precision',text:'Activar Whisper Small'});
+  const detail=h('p',{class:'hint',text:'Descarga local de 190 MB desde Hugging Face. Puede tardar más en transcribir. El audio permanece en este equipo.'});
+  const options=h('div',{class:'novo-check-options',hidden:true},h('div',{class:'row'},precision),detail);
+  const el=h('div',{class:'novo-voice-check'},h('div',{class:'row'},check,mic,speaker),report,options,feedback);
   let disposed=false, checking=false, generation=0;
   function show(message:string){
     if(disposed)return;
     feedback.hidden=!message;feedback.textContent=message;sync();
   }
+  let hint='';
   const test=new CompanionDictation({
-    preparing:()=>show('Preparando el micrófono de Windows…'),
+    signal(level){
+      hint=level==='clipped'?' El audio se satura. Baja el volumen de entrada en Windows.':
+        level==='silent'?' No llega señal. Revisa el micrófono predeterminado y el botón de silencio.':
+        level==='quiet'?' La señal es baja. Acércate al micrófono o sube el volumen de entrada.':'';
+    },
+    preparing:()=>{hint='';show('Preparando el micrófono de Windows…');},
     listening(active){if(active)show('Di una frase. Solo verás la transcripción aquí.');},
     processing:()=>show('Transcribiendo en este PC…'),
-    transcript(text,recognized){show(recognized?'Te escuché decir «'+text+'». La prueba no ejecutó ninguna acción.':'Prueba cancelada.');},
+    transcript(text,recognized){show(recognized?'Te escuché decir «'+text+'». La prueba no ejecutó ninguna acción.'+hint:'Prueba cancelada.');},
     stopped:()=>show('Prueba cancelada.'),
-    error:code=>show(dictationMessage(code)),
+    error:code=>show(dictationMessage(code)+hint),
   });
   const speech=new LocalSpeech(Bridge,onEvent,()=>{
     if(speech.state.status==='error')show('No pude reproducir la prueba. Revisa la salida de audio y la voz seleccionada.');
@@ -38,11 +48,29 @@ export function voiceCheck(settings:Settings){
     mic.textContent=listening?'Cancelar prueba':'Probar micrófono';
     speaker.disabled=checking||listening;
     speaker.textContent=speaking?'Detener voz':'Escuchar voz';
-    check.disabled=checking||speaking||listening;
+    check.disabled=checking||speaking||listening||downloading;
+    precision.disabled=check.disabled||settings.voiceInputMode!=='local';
+    precision.textContent=downloading?(precisionEnabled?'Desactivando…':'Descargando y verificando…'):
+      precisionEnabled?'Volver al modelo incluido':'Activar Whisper Small';
+    detail.textContent=precisionEnabled?'Se mantiene la copia local si cambias de modelo.':
+      'Descarga de 190 MB desde Hugging Face si el modelo no está en este PC. Puede tardar más en transcribir. El audio se procesa aquí.';
   }
   function cancel(){
-    ++generation;checking=false;test.cancel();speech.stop();show('');report.hidden=true;sync();
+    ++generation;checking=false;options.hidden=true;test.cancel();speech.stop();show('');report.hidden=true;sync();
   }
+  precision.addEventListener('click',async()=>{
+    if(disposed||precision.disabled||options.hidden||downloading)return;
+    const enable=!precisionEnabled;
+    downloading=true;sync();
+    try{
+      await Bridge.voicePrecision(enable);
+      if(disposed)return;
+      precisionEnabled=enable;report.hidden=true;
+      show(enable?'Whisper Small verificado. Usa Verificar voz para ver qué modelo permite la memoria disponible.':'Volviste a los modelos incluidos.');
+    }catch{
+      show('No pude cambiar de modelo. Comprueba tu conexión y el espacio libre. Mantengo la configuración anterior.');
+    }finally{downloading=false;sync();}
+  });
   check.addEventListener('click',async()=>{
     if(disposed||check.disabled)return;
     const attempt=++generation;checking=true;sync();feedback.hidden=true;
@@ -50,10 +78,16 @@ export function voiceCheck(settings:Settings){
     try{
       const [device,voices,account]=await Promise.all([Bridge.voiceCheck(),Bridge.voiceChoices().catch(()=>[]),Bridge.novoAccountStatus().catch(()=>null)]);
       if(disposed||attempt!==generation)return;
+      precisionEnabled=device.precision===true;
+      options.hidden=settings.voiceInputMode!=='local'||typeof device.precision!=='boolean';
       const notes:string[]=[];
+      if(precisionEnabled&&device.model!=='small'){
+        notes.push('Small requiere 1664 MiB libres. Si ya los tienes, desactiva y vuelve a activar Small para verificar la descarga.');
+      }
       if(!device.microphone)notes.push('Windows no detecta un micrófono.');
       if(!device.resources)notes.push('Reinstala los recursos locales de Whisper y Silero.');
       if(!device.memory)notes.push('Cierra aplicaciones para liberar memoria.');
+      if(device.resources&&device.memory&&device.model)notes.push(device.model==='small'?'Modelo local Whisper Small.':device.model==='base'?'Modelo local Whisper Base.':'Modo de memoria reducida con Whisper Tiny. Cierra otras aplicaciones para usar Base.');
       if(settings.voiceInputMode!=='local')notes.push('Selecciona entrada local para conversar.');
       else if(settings.chatProvider==='codex'&&!settings.voiceCodexEnabled)notes.push('Activa Voz con Codex para conversar en ese chat.');
       else if(!settings.voiceWakeEnabled)notes.push('Activa «Novo» para iniciar por voz.');

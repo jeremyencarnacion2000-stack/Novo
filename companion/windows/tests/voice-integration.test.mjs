@@ -26,7 +26,7 @@ function setup(t,settings={}){
     if(['novo_chat_models','novo_conversations','novo_assistant_actions','companion_context_folders_list','project_work_runtimes'].includes(cmd))return [];
     if(cmd==='desktop_app_catalog')return [{id:'editor',name:'Editor',available:true,canOpen:true,canControl:true}];
     if(cmd==='desktop_app_open')return {kind:'opened'};
-    if(cmd==='voice_check')return {microphone:true,resources:true,memory:true,activation:'phrase'};
+    if(cmd==='voice_check')return {microphone:true,resources:true,memory:true,model:'base',precision:false,activation:'phrase'};
     if(cmd==='voice_choices')return [{id:'es',spanish:true,name:'Helena'}];
     if(cmd==='codex_chat_send')return {text:'Respuesta de Codex'};
     return r;
@@ -43,6 +43,7 @@ test('combined wake passes one opaque reference into the native capture and reus
   waits[0].resolve('phrase');await flush();
   const request=sent('voice_input_start').at(-1);
   assert.equal(request.wakeId,waits[0].args.requestId);
+  assert.equal(request.handsFree,true);
   emit('novo-voice-input',{requestId:request.requestId,state:'processing'});
   const final={requestId:request.requestId,state:'finished',text:'¿Me abres Editor?'};
   emit('novo-voice-input',final);emit('novo-voice-input',final);await flush();
@@ -77,8 +78,9 @@ test('settings check reports actual capabilities, and test transcripts stay out 
   get('voice').fire('click');await flush();
   assert.match(get('report').textContent,/Whisper y Silero verificados/);
   get('mic').fire('click');await flush();
-  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor'});
+  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor',signal:'quiet'});
   assert.match(get('feedback').textContent,/Abre Editor/);
+  assert.match(get('feedback').textContent,/señal es baja/);
   assert.equal(sent('desktop_app_open').length+sent('novo_chat_start').length+sent('codex_chat_send').length,0);
   get('speaker').fire('click');await flush();
   assert.equal(sent('voice_speak').length,1);
@@ -95,7 +97,7 @@ test('Codex requires distinct consent, reads the answer, listens again and never
   assert.equal(sent('codex_chat_send').length,1);assert.equal(sent('voice_speak').at(-1).text,'Respuesta de Codex');
   emit('novo-speech-state',{requestId:last('voice_speak'),state:'finished'});await flush(420);
   assert.equal(sent('voice_input_start').length,2);
-  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor'});await flush();
+  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor',signal:'quiet'});await flush();
   assert.equal(sent('codex_chat_send').length,1);assert.equal(sent('desktop_app_open').length,0);assert.equal(State.voiceSession,false);
 });
 test('natural control, plan consent and exact payloads remain separate',()=>{
@@ -107,4 +109,48 @@ test('natural control, plan consent and exact payloads remain separate',()=>{
   assert.equal(d.interpret('Planifica: abre Editor y luego abre Calculadora').sequence,undefined);
   assert.equal(d.interpret('Pon la música').quick.action,'play');
   assert.equal(d.interpret('No pongas la música').quick,undefined);
+});
+
+test('wake recovers after a transient microphone error and accepts consecutive calls without duplicates',async t=>{
+  const waits=setup(t);
+  const invoke=internals.invoke;
+  let failed=false;
+  internals.invoke=async(cmd,args)=>{
+    if(cmd==='voice_wake_wait'&&!failed){failed=true;throw new Error('wake_busy');}
+    return invoke(cmd,args);
+  };
+  let events=0;
+  const onWake=()=>{events++;};
+  window.addEventListener(NOVO_WAKE_EVENT,onWake);
+  t.after(()=>window.removeEventListener(NOVO_WAKE_EVENT,onWake));
+  registerVoiceWake(()=>assert.fail('chat already open'));
+  await flush(480);
+  assert.equal(waits.length,1);
+  for(let i=0;i<3;i++){
+    waits[i].resolve(true);
+    await flush(510);
+    assert.equal(events,i+1);
+    assert.equal(waits.length,i+2);
+  }
+  assert.equal(new Set(waits.map(w=>w.args.requestId)).size,4);
+});
+
+test('Whisper Small is an explicit local download, separate from dictation and chat',async t=>{
+  setup(t,{voiceWakeEnabled:false});
+  const old=internals.invoke;
+  internals.invoke=async(cmd,args)=>{
+    if(cmd==='voice_precision'){await old(cmd,args).catch(()=>{});return;}
+    return old(cmd,args);
+  };
+  const section=novoChatSection(State.settings,async()=>{});t.after(()=>section.dispose());
+  const get=name=>section.el.querySelector('.novo-check-'+name);
+  get('voice').fire('click');await flush();
+  assert.match(get('report').textContent,/Whisper Base/);
+  assert.equal(sent('voice_precision').length,0);
+  get('precision').fire('click');get('precision').fire('click');await flush();
+  assert.deepEqual(sent('voice_precision'),[{enabled:true}]);
+  assert.match(get('feedback').textContent,/Small verificado/);
+  get('precision').fire('click');await flush();
+  assert.equal(sent('voice_precision').at(-1).enabled,false);
+  assert.equal(sent('voice_input_start').length+sent('novo_chat_start').length,0);
 });
