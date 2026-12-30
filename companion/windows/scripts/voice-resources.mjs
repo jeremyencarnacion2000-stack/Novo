@@ -8,14 +8,14 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export function verifyResource(bytes, asset) {
   if ((asset.size !== undefined && bytes.length !== asset.size) || createHash('sha256').update(bytes).digest('hex') !== asset.sha256) throw new Error('Speech resource integrity check failed');
 }
-async function download(asset, file) {
+async function download(asset, file, limit = 64 * 1024 * 1024) {
   try { verifyResource(await readFile(file), asset); return; } catch { /* verify again after fetching */ }
   const response = await fetch(asset.url, { signal: AbortSignal.timeout(180_000) });
   if (!response.ok) throw new Error(`Speech resource download failed (${response.status})`);
   const chunks = []; let size = 0;
   for await (const chunk of response.body) {
     size += chunk.length;
-    if (size > Math.min(asset.size ?? 45 * 1024 * 1024, 64 * 1024 * 1024)) throw new Error('Speech resource exceeds download limit');
+    if (size > Math.min(asset.size ?? 45 * 1024 * 1024, limit)) throw new Error('Speech resource exceeds download limit');
     chunks.push(chunk);
   }
   const bytes = Buffer.concat(chunks); verifyResource(bytes, asset); await writeFile(file, bytes);
@@ -25,6 +25,12 @@ export async function prepareVoiceResources() {
   const dest = join(root, 'resources', 'voice'); const cache = join(root, '.tmp', 'voice-download');
   await mkdir(dest, { recursive: true }); await mkdir(cache, { recursive: true });
   for (const asset of lock.downloads) await download(asset, join(cache, asset.name));
+  // Keep the optional model out of the installer. Only the Windows comparison
+  // needs a separate copy, stored outside the Tauri resources directory.
+  if (process.env.GITHUB_ACTIONS === 'true' && lock.engine) {
+    const extra = JSON.parse(await readFile(join(root, 'voice-precision.json'), 'utf8'));
+    await download(extra, join(cache, extra.name), 192 * 1024 * 1024);
+  }
   const quote = value => `'${value.replaceAll("'", "''")}'`;
   // CI can inherit PowerShell 7 modules; load Archive from the invoked host.
   execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Archive/Microsoft.PowerShell.Archive.psd1') -Force; Expand-Archive -LiteralPath ${quote(join(cache, 'whisper.zip'))} -DestinationPath ${quote(join(cache, 'extracted'))} -Force`], { windowsHide: true, stdio: 'pipe' });

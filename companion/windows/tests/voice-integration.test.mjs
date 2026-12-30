@@ -26,7 +26,7 @@ function setup(t,settings={}){
     if(['novo_chat_models','novo_conversations','novo_assistant_actions','companion_context_folders_list','project_work_runtimes'].includes(cmd))return [];
     if(cmd==='desktop_app_catalog')return [{id:'editor',name:'Editor',available:true,canOpen:true,canControl:true}];
     if(cmd==='desktop_app_open')return {kind:'opened'};
-    if(cmd==='voice_check')return {microphone:true,resources:true,memory:true,activation:'phrase'};
+    if(cmd==='voice_check')return {microphone:true,resources:true,memory:true,model:'base',precision:false,activation:'phrase'};
     if(cmd==='voice_choices')return [{id:'es',spanish:true,name:'Helena'}];
     if(cmd==='codex_chat_send')return {text:'Respuesta de Codex'};
     return r;
@@ -132,4 +132,24 @@ test('wake recovers after a transient microphone error and accepts consecutive c
     assert.equal(waits.length,i+2);
   }
   assert.equal(new Set(waits.map(w=>w.args.requestId)).size,4);
+});
+
+test('Whisper Small is an explicit local download, separate from dictation and chat',async t=>{
+  setup(t,{voiceWakeEnabled:false});
+  const old=internals.invoke;
+  internals.invoke=async(cmd,args)=>{
+    if(cmd==='voice_precision'){await old(cmd,args).catch(()=>{});return;}
+    return old(cmd,args);
+  };
+  const section=novoChatSection(State.settings,async()=>{});t.after(()=>section.dispose());
+  const get=name=>section.el.querySelector('.novo-check-'+name);
+  get('voice').fire('click');await flush();
+  assert.match(get('report').textContent,/Whisper Base/);
+  assert.equal(sent('voice_precision').length,0);
+  get('precision').fire('click');get('precision').fire('click');await flush();
+  assert.deepEqual(sent('voice_precision'),[{enabled:true}]);
+  assert.match(get('feedback').textContent,/Small verificado/);
+  get('precision').fire('click');await flush();
+  assert.equal(sent('voice_precision').at(-1).enabled,false);
+  assert.equal(sent('voice_input_start').length+sent('novo_chat_start').length,0);
 });

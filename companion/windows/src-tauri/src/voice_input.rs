@@ -295,6 +295,24 @@ fn recovery_is_bounded_and_does_not_amplify_silence() {
 
 #[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod precision;
+
+#[tauri::command]
+pub async fn voice_precision(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    if window.label() != "settings" {
+        return Err("unavailable".into());
+    }
+    #[cfg(windows)]
+    {
+        precision::set(enabled).await
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("unavailable".into())
+    }
+}
 
 /// Settings diagnostics. Never opens the microphone or changes an account or model.
 #[tauri::command]
@@ -310,6 +328,7 @@ pub async fn voice_check(app: tauri::AppHandle) -> Result<serde_json::Value, Str
         tauri::async_runtime::spawn_blocking(move || {
             let microphone = unsafe { windows::Win32::Media::Audio::waveInGetNumDevs() > 0 };
             let resources = native::resources(&app).is_ok();
+            let small = precision::usable().is_some();
             let available = native::available_memory();
             let memory = memory_ready(available);
             let mut activation = "unavailable";
@@ -343,7 +362,7 @@ pub async fn voice_check(app: tauri::AppHandle) -> Result<serde_json::Value, Str
                 }
             }
             serde_json::json!({"microphone":microphone, "resources":resources,
-                "memory":memory, "activation":activation, "model":if voice_model(available)==BASE_MODEL {"base"}else{"tiny"}})
+                "memory":memory, "activation":activation, "precision":precision::selected(),"model":if small {"small"} else if voice_model(available)==BASE_MODEL {"base"}else{"tiny"}})
         })
         .await
         .map_err(|_| "speech_unavailable".to_string())

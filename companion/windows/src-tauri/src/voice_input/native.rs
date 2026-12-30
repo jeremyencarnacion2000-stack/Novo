@@ -320,11 +320,14 @@ pub(crate) fn cleanup() {
         }
     }
 }
-fn decoder_args(resources: &Path, files: &Files, model: &str, language: &str) -> Vec<String> {
+fn decoder_args(resources: &Path, files: &Files, model: &Path, language: &str) -> Vec<String> {
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |n| n.get().clamp(1, 4))
+        .to_string();
     let mut args: Vec<String> = [
         "--no-gpu",
         "--threads",
-        "2",
+        &threads,
         "--processors",
         "1",
         "--language",
@@ -350,7 +353,7 @@ fn decoder_args(resources: &Path, files: &Files, model: &str, language: &str) ->
     .map(String::from)
     .collect();
     for (flag, path) in [
-        ("--model", resources.join(model)),
+        ("--model", model.to_path_buf()),
         ("--vad-model", resources.join("ggml-silero-v6.2.0.bin")),
         ("--file", files.0.join("recording.wav")),
         ("--output-file", files.0.join("result")),
@@ -440,8 +443,23 @@ fn run(
     let directory = root.join(&request.id);
     fs::create_dir(&directory).map_err(|_| "speech_unavailable")?;
     let files = Files(directory);
-    let model = voice_model(available_memory());
-    timings.model = Some(if model == BASE_MODEL { "base" } else { "tiny" });
+    let small = precision::usable();
+    if request.cancelled.load(Ordering::SeqCst) || !crate::voice::session_unlocked() {
+        return Err("cancelled".into());
+    }
+    let model = if small.is_some() {
+        precision::FILE
+    } else {
+        voice_model(available_memory())
+    };
+    let path = small.unwrap_or_else(|| resources.join(model));
+    timings.model = Some(if model == precision::FILE {
+        "small"
+    } else if model == BASE_MODEL {
+        "base"
+    } else {
+        "tiny"
+    });
     timings.language = Some(language);
     let enhanced = condition_audio(&samples);
     let first = enhanced.as_deref().unwrap_or(&samples);
@@ -450,7 +468,7 @@ fn run(
         wav(&conditioning::pad(first))?,
     )
     .map_err(|_| "speech_unavailable")?;
-    let mut args = decoder_args(&resources, &files, model, language);
+    let mut args = decoder_args(&resources, &files, &path, language);
     let started = Instant::now();
     let output = crate::project_work::process::run_guarded_diagnostics(
         &resources.join("whisper-cli.exe"),
@@ -486,6 +504,9 @@ fn run(
     // Reuse only this request's PCM, locally, and preserve the original result
     // unless the second decode passes the same confidence check.
     if enhanced.is_none() && language == retry_language {
+        return result;
+    }
+    if model == precision::FILE && (!precision::ready() || !precision::selected()) {
         return result;
     }
     if model == BASE_MODEL && voice_model(available_memory()) != BASE_MODEL {
@@ -985,7 +1006,7 @@ mod physical_acceptance {
 mod fixture_acceptance {
     use super::*;
     use std::io::Write;
-    // Run both recognizers on identical input. Neither test PCM nor text goes
+    // Run three recognizers on identical input. Neither test PCM nor text goes
     // to the desktop executor. Include gating and reject low-confidence text.
     #[test]
     fn offline_spanish_comparison() {
@@ -1002,7 +1023,11 @@ mod fixture_acceptance {
         let root = std::env::temp_dir().join(format!("novo-offline-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         let files = Files(root);
-        let clips: [(&str, &[u8]); 2] = [
+        let clips: [(&str, &[u8]); 3] = [
+            (
+                "cf",
+                include_bytes!("../../../tests/fixtures/speech/cf.pcm"),
+            ),
             (
                 "mx",
                 include_bytes!("../../../tests/fixtures/speech/mx.pcm"),
@@ -1012,7 +1037,20 @@ mod fixture_acceptance {
                 include_bytes!("../../../tests/fixtures/speech/es.pcm"),
             ),
         ];
-        let mut passed = [0, 0];
+        let mut passed = [0, 0, 0];
+        let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.tmp/voice-download");
+        let mut models = vec![
+            (LIGHT_MODEL, resources.join(LIGHT_MODEL)),
+            (BASE_MODEL, resources.join(BASE_MODEL)),
+        ];
+        if cache.join(precision::FILE).is_file() {
+            models.push((
+                precision::FILE,
+                cache.join(precision::FILE).canonicalize().unwrap(),
+            ));
+        } else {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
+        }
         for (locale, bytes) in clips {
             for (variant, scale, noise) in
                 [("clean", 1., 0.), ("quiet", 0.065, 0.), ("fan", 0.40, 560.)]
@@ -1043,12 +1081,12 @@ mod fixture_acceptance {
                 }
                 assert!(gate.has_speech(), "{locale} {variant}");
                 let enhanced = condition_audio(&heard);
-                for (index, model) in [LIGHT_MODEL, BASE_MODEL].iter().enumerate() {
-                    let current = index == 1;
+                for (index, (model, path)) in models.iter().enumerate() {
+                    let current = index != 0;
                     let mut args = decoder_args(
                         &resources,
                         &files,
-                        model,
+                        path,
                         if current { "es" } else { "auto" },
                     );
                     if !current {
@@ -1066,6 +1104,7 @@ mod fixture_acceptance {
                     fs::write(files.0.join("recording.wav"), wav(&audio).unwrap()).unwrap();
                     let path = files.0.join("result.json");
                     let _ = fs::remove_file(&path);
+                    let started = Instant::now();
                     let output = std::process::Command::new(resources.join("whisper-cli.exe"))
                         .args(&args)
                         .current_dir(&resources)
@@ -1078,6 +1117,16 @@ mod fixture_acceptance {
                     );
                     let json = fs::read(&path).unwrap();
                     let result = transcript(&json);
+                    // Fixed public test samples only. Report unfiltered output separately
+                    // so a rejected sentence is not counted as an accurate recognition.
+                    let fixture = serde_json::from_slice::<serde_json::Value>(&json).unwrap()
+                        ["transcription"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(|s| s["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ");
                     let matched = result.as_ref().is_ok_and(|text| {
                         let plain: String = text
                             .to_lowercase()
@@ -1091,15 +1140,16 @@ mod fixture_acceptance {
                     if matched {
                         passed[index] += 1;
                     }
-                    writeln!(std::io::stdout(),"VOICE_AB {locale} {variant} {model} accepted={} exact={matched} fixture={:?}",result.is_ok(),result).unwrap();
+                    writeln!(std::io::stdout(),"VOICE_AB {locale} {variant} {model} accepted={} exact={matched} ms={} fixture={:?}",result.is_ok(),started.elapsed().as_millis(),fixture).unwrap();
                 }
             }
         }
         writeln!(
             std::io::stdout(),
-            "VOICE_AB exact and accepted out of six: tiny={} base={}",
+            "VOICE_AB exact and accepted out of nine: tiny={} base={} small={}",
             passed[0],
-            passed[1]
+            passed[1],
+            passed[2]
         )
         .unwrap();
     }
