@@ -37,8 +37,10 @@ class DesktopPlan(unittest.TestCase):
                 "finish_reason": "tool_calls" if calls else "stop"}]})
         payload = dict(runtime.desktop_payload(DATA), ultron=ultron)
         self.assertEqual(runtime.backend(payload), "ultron" if ultron else "openjarvis")
-        with patch.dict("os.environ", {}, clear=True), patch.object(httpx.HTTPTransport, "handle_request", handle):
+        proxies = {"all_proxy": "socks5://127.0.0.1:1", "no_proxy": "example.org"}
+        with patch.dict("os.environ", proxies, clear=True), patch.object(httpx.HTTPTransport, "handle_request", handle):
             result = runtime.answer(payload, "fixture", "ollama", None)
+            self.assertEqual(dict(os.environ), proxies)
         self.assertEqual(runtime.desktop_result(result), PLAN)
         self.assertEqual(len(requests), 2)
 

@@ -122,12 +122,25 @@ def answer(payload, model, engine_name, api_key):
         host, key = "https://api.groq.com/openai", api_key
     else:
         host, key = "http://127.0.0.1:11434", "local-no-credential"
-    engine = OpenAICompatEngine(host=host, api_key=key, timeout=6)
-    if payload.get("desktop"):
-        # Direct loopback transport only. Never send the catalog via a proxy.
+    desktop = payload.get("desktop", False)
+    if desktop:
+        # Both SDKs construct an environment-aware client before we can
+        # supply a loopback transport. This server handles one request at a
+        # time. Restore the process environment before running any agent.
         import httpx
+        previous = os.environ.get("no_proxy")
+        try:
+            os.environ["no_proxy"] = "*"
+            engine = OpenAICompatEngine(host=host, api_key=key, timeout=10)
+        finally:
+            if previous is None:
+                os.environ.pop("no_proxy", None)
+            else:
+                os.environ["no_proxy"] = previous
         engine._client.close()
-        engine._client = httpx.Client(base_url=host, timeout=6, trust_env=False, follow_redirects=False)
+        engine._client = httpx.Client(base_url=host, timeout=10, trust_env=False, follow_redirects=False)
+    else:
+        engine = OpenAICompatEngine(host=host, api_key=key, timeout=6)
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     requests = 0
 
@@ -136,7 +149,7 @@ def answer(payload, model, engine_name, api_key):
     def authorize_request(request):
         nonlocal requests
         requests += 1
-        if (requests > 2 or time.perf_counter() - wall > 7
+        if (requests > 2 or time.perf_counter() - wall > (11 if desktop else 7)
                 or not json.loads(request.content).get("tools")):
             raise ValueError("project inference budget exceeded")
 
