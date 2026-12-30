@@ -90,6 +90,7 @@ struct Event<'a> {
     text: Option<&'a str>,
     code: Option<&'a str>,
     emitted_at_ms: u64,
+    signal: Option<&'static str>,
 }
 fn emit(
     app: &tauri::AppHandle,
@@ -97,6 +98,7 @@ fn emit(
     state: &str,
     text: Option<&str>,
     code: Option<&str>,
+    signal: Option<&'static str>,
 ) {
     let _ = app.emit(
         "novo-voice-input",
@@ -105,6 +107,7 @@ fn emit(
             state,
             text,
             code,
+            signal,
             emitted_at_ms: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|v| v.as_millis() as u64)
@@ -195,14 +198,20 @@ pub(super) fn start(
                 "timings":timings,
             })));
             registry().lock().unwrap_or_else(|e| e.into_inner()).active = None;
+            let signal = timings.pcm.as_ref().and_then(|pcm| {
+                if pcm.clipped_samples >= 16 {Some("clipped")}
+                else if pcm.peak == 0 {Some("silent")}
+                else if pcm.peak < 1000 {Some("quiet")}
+                else {None}
+            });
             if let Some(reason) = reason {
-                emit(&app, &worker, "error", None, Some(reason));
+                emit(&app, &worker, "error", None, Some(reason), None);
             } else if cancelled {
-                emit(&app, &worker, "stopped", None, None);
+                emit(&app, &worker, "stopped", None, None, None);
             } else {
                 match result {
-                    Ok(text) => emit(&app, &worker, "finished", Some(&text), None),
-                    Err(code) => emit(&app, &worker, "error", None, Some(&code)),
+                    Ok(text) => emit(&app, &worker, "finished", Some(&text), None, signal),
+                    Err(code) => emit(&app, &worker, "error", None, Some(&code), signal),
                 }
             }
         })
@@ -311,6 +320,47 @@ pub(crate) fn cleanup() {
         }
     }
 }
+fn decoder_args(resources: &Path, files: &Files, model: &str, language: &str) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "--no-gpu",
+        "--threads",
+        "2",
+        "--processors",
+        "1",
+        "--language",
+        language,
+        "--vad",
+        "--vad-speech-pad-ms",
+        "180",
+        "--vad-min-silence-duration-ms",
+        "500",
+        "--vad-min-speech-duration-ms",
+        "160",
+        "--output-json-full",
+        "--temperature",
+        "0",
+        "--temperature-inc",
+        "0",
+        "--logprob-thold",
+        "-0.65",
+        "--no-speech-thold",
+        "0.6",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    for (flag, path) in [
+        ("--model", resources.join(model)),
+        ("--vad-model", resources.join("ggml-silero-v6.2.0.bin")),
+        ("--file", files.0.join("recording.wav")),
+        ("--output-file", files.0.join("result")),
+    ] {
+        args.push(flag.into());
+        args.push(path.to_string_lossy().into_owned());
+    }
+    args
+}
+
 fn run(
     app: &tauri::AppHandle,
     request: &Request,
@@ -326,13 +376,21 @@ fn run(
     if !crate::voice::session_unlocked() {
         return Err("session_unavailable".into());
     }
-    let language = app
-        .state::<crate::Shared>()
-        .settings
-        .lock()
-        .map_err(|_| "speech_unavailable")?
-        .voice_input_language
-        .code();
+    let (selected, spanish_ui) = {
+        let shared = app.state::<crate::Shared>();
+        let settings = shared.settings.lock().map_err(|_| "speech_unavailable")?;
+        let spanish_ui = if settings.language.is_empty() {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetUserDefaultUILanguage() -> u16;
+            }
+            // PRIMARYLANGID masks off region (for example, es-DO and es-ES).
+            (unsafe { GetUserDefaultUILanguage() } & 0x03ff) == 0x0a
+        } else {
+            settings.language.split('-').next() == Some("es")
+        };
+        (settings.voice_input_language.code(), spanish_ui)
+    };
     let started = Instant::now();
     let combined = clip.is_some();
     let samples = if let Some(clip) = clip {
@@ -343,7 +401,7 @@ fn run(
     } else {
         let captured = record(
             request,
-            || emit(app, request, "listening", None, None),
+            || emit(app, request, "listening", None, None, None),
             timings,
         );
         if let (Some(prepare), Some(capture)) =
@@ -354,6 +412,7 @@ fn run(
         }
         captured?
     };
+    let (language, retry_language) = input_languages(selected, spanish_ui, samples.len());
     let decode = |bytes: &[u8]| {
         let text = transcript(bytes)?;
         if combined {
@@ -368,7 +427,7 @@ fn run(
     if !memory_ready(available_memory()) {
         return Err("speech_memory_low".into());
     }
-    emit(app, request, "processing", None, None);
+    emit(app, request, "processing", None, None, None);
     let started = Instant::now();
     let resources = resources(app);
     timings.resource_validation_ms = Some(started.elapsed().as_millis() as u64);
@@ -381,38 +440,17 @@ fn run(
     let directory = root.join(&request.id);
     fs::create_dir(&directory).map_err(|_| "speech_unavailable")?;
     let files = Files(directory);
-    fs::write(files.0.join("recording.wav"), wav(&samples)?).map_err(|_| "speech_unavailable")?;
-    let mut args: Vec<String> = [
-        "--no-gpu",
-        "--threads",
-        "2",
-        "--processors",
-        "1",
-        "--language",
-        language,
-        "--vad",
-        "--output-json-full",
-        "--temperature",
-        "0",
-        "--temperature-inc",
-        "0",
-        "--logprob-thold",
-        "-0.65",
-        "--no-speech-thold",
-        "0.6",
-    ]
-    .into_iter()
-    .map(String::from)
-    .collect();
-    for (flag, path) in [
-        ("--model", resources.join("ggml-tiny-q5_1.bin")),
-        ("--vad-model", resources.join("ggml-silero-v6.2.0.bin")),
-        ("--file", files.0.join("recording.wav")),
-        ("--output-file", files.0.join("result")),
-    ] {
-        args.push(flag.into());
-        args.push(path.to_string_lossy().into_owned());
-    }
+    let model = voice_model(available_memory());
+    timings.model = Some(if model == BASE_MODEL { "base" } else { "tiny" });
+    timings.language = Some(language);
+    let enhanced = condition_audio(&samples);
+    let first = enhanced.as_deref().unwrap_or(&samples);
+    fs::write(
+        files.0.join("recording.wav"),
+        wav(&conditioning::pad(first))?,
+    )
+    .map_err(|_| "speech_unavailable")?;
+    let mut args = decoder_args(&resources, &files, model, language);
     let started = Instant::now();
     let output = crate::project_work::process::run_guarded_diagnostics(
         &resources.join("whisper-cli.exe"),
@@ -447,12 +485,27 @@ fn run(
 
     // Reuse only this request's PCM, locally, and preserve the original result
     // unless the second decode passes the same confidence check.
-    let Some(recovery) = recovery_audio(&samples) else {
-        return result;
-    };
-    if fs::write(files.0.join("recording.wav"), wav(&recovery)?).is_err() {
+    if enhanced.is_none() && language == retry_language {
         return result;
     }
+    if model == BASE_MODEL && voice_model(available_memory()) != BASE_MODEL {
+        return result;
+    }
+    // A clean alternate decode, never the previous transcript or command as a prompt.
+    // Keep VAD, the confidence floor and the independent wake-word check.
+    let Some(index) = args.iter().position(|s| s == "--language") else {
+        return result;
+    };
+    args[index + 1] = retry_language.to_owned();
+    if fs::write(
+        files.0.join("recording.wav"),
+        wav(&conditioning::pad(&samples))?,
+    )
+    .is_err()
+    {
+        return result;
+    }
+    timings.retried = true;
     let retry_output = files.0.join("recovery");
     let Some(output_arg) = args.last_mut() else {
         return result;
@@ -819,7 +872,7 @@ mod physical_acceptance {
             .map(String::from)
             .collect();
             for (flag, path) in [
-                ("--model", resources.join("ggml-tiny-q5_1.bin")),
+                ("--model", resources.join(voice_model(available_memory()))),
                 ("--vad-model", resources.join("ggml-silero-v6.2.0.bin")),
                 ("--file", files.0.join("recording.wav")),
                 ("--output-file", files.0.join("result")),
@@ -925,5 +978,129 @@ mod physical_acceptance {
         let elapsed_ms = started.elapsed().as_millis();
         println!("VOICE CANCEL RESULT: cancellation completed in {elapsed_ms} ms");
         assert!(elapsed_ms <= 250, "microphone cancellation exceeded 250 ms");
+    }
+}
+
+#[cfg(test)]
+mod fixture_acceptance {
+    use super::*;
+    use std::io::Write;
+    // Run both recognizers on identical input. Neither test PCM nor text goes
+    // to the desktop executor. Include gating and reject low-confidence text.
+    #[test]
+    fn offline_spanish_comparison() {
+        let resources = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../resources/voice")
+            .canonicalize();
+        let Ok(resources) = resources else {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
+            return;
+        };
+        if !resources.join(BASE_MODEL).is_file() && std::env::var_os("GITHUB_ACTIONS").is_none() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("novo-offline-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).unwrap();
+        let files = Files(root);
+        let clips: [(&str, &[u8]); 2] = [
+            (
+                "mx",
+                include_bytes!("../../../tests/fixtures/speech/mx.pcm"),
+            ),
+            (
+                "es",
+                include_bytes!("../../../tests/fixtures/speech/es.pcm"),
+            ),
+        ];
+        let mut passed = [0, 0];
+        for (locale, bytes) in clips {
+            for (variant, scale, noise) in
+                [("clean", 1., 0.), ("quiet", 0.065, 0.), ("fan", 0.40, 560.)]
+            {
+                let mut pcm = vec![0; 6400];
+                pcm.extend(
+                    bytes
+                        .chunks_exact(2)
+                        .map(|b| i16::from_le_bytes([b[0], b[1]])),
+                );
+                pcm.resize(pcm.len() + 19200, 0);
+                let mut seed = 12345u32;
+                for (i, s) in pcm.iter_mut().enumerate() {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let t = std::f64::consts::TAU * i as f64 / 16000.;
+                    let fan = (110. * t).sin()
+                        + 0.2 * (220. * t).sin()
+                        + 0.08 * (seed as i32 as f64 / i32::MAX as f64);
+                    *s = (f64::from(*s) * scale + fan * noise) as i16;
+                }
+                let mut gate = SignalGate::default();
+                let mut heard = Vec::new();
+                for chunk in pcm.chunks(1600) {
+                    heard.extend_from_slice(chunk);
+                    if gate.push(chunk) {
+                        break;
+                    }
+                }
+                assert!(gate.has_speech(), "{locale} {variant}");
+                let enhanced = condition_audio(&heard);
+                for (index, model) in [LIGHT_MODEL, BASE_MODEL].iter().enumerate() {
+                    let current = index == 1;
+                    let mut args = decoder_args(
+                        &resources,
+                        &files,
+                        model,
+                        if current { "es" } else { "auto" },
+                    );
+                    if !current {
+                        let start = args
+                            .iter()
+                            .position(|a| a == "--vad-speech-pad-ms")
+                            .unwrap();
+                        args.drain(start..start + 6);
+                    }
+                    let audio = if current {
+                        conditioning::pad(enhanced.as_deref().unwrap_or(&heard))
+                    } else {
+                        heard.clone()
+                    };
+                    fs::write(files.0.join("recording.wav"), wav(&audio).unwrap()).unwrap();
+                    let path = files.0.join("result.json");
+                    let _ = fs::remove_file(&path);
+                    let output = std::process::Command::new(resources.join("whisper-cli.exe"))
+                        .args(&args)
+                        .current_dir(&resources)
+                        .output()
+                        .unwrap();
+                    assert!(
+                        output.status.success(),
+                        "{}",
+                        String::from_utf8_lossy(&output.stderr)
+                    );
+                    let json = fs::read(&path).unwrap();
+                    let result = transcript(&json);
+                    let matched = result.as_ref().is_ok_and(|text| {
+                        let plain: String = text
+                            .to_lowercase()
+                            .replace('í', "i")
+                            .replace('ó', "o")
+                            .chars()
+                            .filter(|c| c.is_alphanumeric())
+                            .collect();
+                        plain == "unarcoirisoarcoirisesunfenomenooptico"
+                    });
+                    if matched {
+                        passed[index] += 1;
+                    }
+                    writeln!(std::io::stdout(),"VOICE_AB {locale} {variant} {model} accepted={} exact={matched} fixture={:?}",result.is_ok(),result).unwrap();
+                }
+            }
+        }
+        writeln!(
+            std::io::stdout(),
+            "VOICE_AB exact and accepted out of six: tiny={} base={}",
+            passed[0],
+            passed[1]
+        )
+        .unwrap();
     }
 }

@@ -14,6 +14,7 @@ export function registerVoiceWake(openChat: () => void) {
   let stopOnly = false
   let combined = false
   let provider = ''
+  let failures = 0
 
   const available = () => !stopped && State.settings.voiceWakeEnabled
     && State.settings.voiceInputMode === 'local' && (State.settings.chatProvider !== 'codex'||State.settings.voiceCodexEnabled)
@@ -54,6 +55,7 @@ export function registerVoiceWake(openChat: () => void) {
     stopOnly = interrupt
     combined = !!State.settings.voiceConversationEnabled
     const completion = Bridge.voiceWakeWait(id,interrupt).then(detected => {
+      if (pending === id) failures = 0
       if (State.settings.chatProvider!==provider || (detected!==true && detected!=='phrase') || !enabled() || pending !== id || interrupt!==interruptible()) return
       // The positive wait has already released the native microphone.
       pending = null
@@ -70,7 +72,12 @@ export function registerVoiceWake(openChat: () => void) {
         window.dispatchEvent(new CustomEvent(NOVO_WAKE_EVENT,{detail:detected==='phrase'?id:null}))
       }
     }).catch(() => {
-      if (pending === id && enabled()) retry = setTimeout(() => { retry = undefined; sync() }, 8_000)
+      if (pending === id && enabled()) {
+        // A busy microphone after dictation is transient. Back off only
+        // when the native recognizer repeatedly fails to initialize.
+        const delay = Math.min(8000, 350 * 2 ** Math.min(5, failures++))
+        retry = setTimeout(() => { retry = undefined; sync() }, delay)
+      }
     }).finally(() => {
       if (pending !== id) return
       pending = null

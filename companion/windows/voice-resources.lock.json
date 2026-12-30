@@ -8,6 +8,12 @@
       "url": "https://github.com/ggml-org/whisper.cpp/releases/download/b5454/whisper-bin-x64.zip"
     },
     {
+      "name": "ggml-base-q5_1.bin",
+      "size": 59707625,
+      "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin"
+    },
+    {
       "name": "ggml-tiny-q5_1.bin",
       "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
       "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin"
@@ -22,8 +28,13 @@
   "files": [
     {
       "name": "VOICE-LICENSES.txt",
-      "size": 3513,
-      "sha256": "a42fe7e3dcbac3173b66f633fdb5c18e69ed2861702178a42d771a48c9a78cbe"
+      "size": 3522,
+      "sha256": "3900ca20f63beeaa42885443d3a6c3a9958a881b41dcac29eacf7f55256cf586"
+    },
+    {
+      "name": "ggml-base-q5_1.bin",
+      "size": 59707625,
+      "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
     },
     {
       "name": "ggml-base.dll",

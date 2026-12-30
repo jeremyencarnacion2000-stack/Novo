@@ -135,7 +135,7 @@ export const Bridge = {
   voiceChoices: () => callOrThrow<import('./local-speech').LocalVoice[]>('voice_choices'),
   voiceSpeak: (requestId:string,text:string) => callOrThrow<void>('voice_speak',{requestId,text}),
   voiceStop: (requestId:string) => callOrThrow<void>('voice_stop',{requestId}),
-  voiceCheck: () => callOrThrow<{microphone:boolean;resources:boolean;memory:boolean;activation:'phrase'|'wake'|'unavailable'}>('voice_check'),
+  voiceCheck: () => callOrThrow<{microphone:boolean;resources:boolean;memory:boolean;model?:'base'|'tiny';activation:'phrase'|'wake'|'unavailable'}>('voice_check'),
   voiceWakeWait: (requestId:string,stopOnly=false) => callOrThrow<boolean|'phrase'>('voice_wake_wait',{requestId,stopOnly}),
   voiceWakeCancel: (requestId:string) => callOrThrow<void>('voice_wake_cancel',{requestId}),
   voiceInputStart: (requestId:string,wakeId?:string) => callOrThrow<void>('voice_input_start',{requestId,...(wakeId?{wakeId}:{})}),

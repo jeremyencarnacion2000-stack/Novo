@@ -15,7 +15,7 @@ async function download(asset, file) {
   const chunks = []; let size = 0;
   for await (const chunk of response.body) {
     size += chunk.length;
-    if (size > 45 * 1024 * 1024) throw new Error('Speech resource exceeds download limit');
+    if (size > Math.min(asset.size ?? 45 * 1024 * 1024, 64 * 1024 * 1024)) throw new Error('Speech resource exceeds download limit');
     chunks.push(chunk);
   }
   const bytes = Buffer.concat(chunks); verifyResource(bytes, asset); await writeFile(file, bytes);

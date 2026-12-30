@@ -3,6 +3,9 @@ use serde::Serialize;
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PipelineTimings {
+    pub model: Option<&'static str>,
+    pub language: Option<&'static str>,
+    pub retried: bool,
     pub resource_validation_ms: Option<u64>,
     pub microphone_prepare_ms: Option<u64>,
     pub capture_wall_ms: Option<u64>,

@@ -1,6 +1,14 @@
 # Novo Companion para Windows
 
-Versión de Windows **0.2.25**.
+Versión de Windows **0.2.26**.
+
+## Voz local
+
+En Configuración → Asistente, selecciona **Local** y **Español** para dictar siempre en español. En automático, las frases de hasta ocho segundos dan prioridad al español si es el idioma de la interfaz. **Verificar voz** informa del modelo disponible. **Probar micrófono** avisa si la señal es débil, nula o se satura. La prueba nunca ejecuta acciones.
+
+El instalador incluye Whisper Base y reserva Tiny para equipos con menos de 1132 MiB disponibles. Se mantiene el mínimo de 912 MiB. La entrada local filtra el ruido por bandas antes de Silero, conserva los extremos de la frase e intenta una sola recuperación con el audio original cuando procede. Las dos pasadas mantienen la validación de confianza. El audio local no se reenvía a la nube.
+
+La conversación manos libres y el botón de dictado siguen separados. Si tu equipo solo detecta la palabra de activación, di «Novo», espera el tono y habla. La detección de la palabra depende del reconocedor de Windows instalado.
 
 ## Control de escritorio
 

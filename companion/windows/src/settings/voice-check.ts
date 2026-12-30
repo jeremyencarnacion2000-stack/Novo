@@ -18,13 +18,19 @@ export function voiceCheck(settings:Settings){
     if(disposed)return;
     feedback.hidden=!message;feedback.textContent=message;sync();
   }
+  let hint='';
   const test=new CompanionDictation({
-    preparing:()=>show('Preparando el micrófono de Windows…'),
+    signal(level){
+      hint=level==='clipped'?' El audio se satura. Baja el volumen de entrada en Windows.':
+        level==='silent'?' No llega señal. Revisa el micrófono predeterminado y el botón de silencio.':
+        level==='quiet'?' La señal es baja. Acércate al micrófono o sube el volumen de entrada.':'';
+    },
+    preparing:()=>{hint='';show('Preparando el micrófono de Windows…');},
     listening(active){if(active)show('Di una frase. Solo verás la transcripción aquí.');},
     processing:()=>show('Transcribiendo en este PC…'),
-    transcript(text,recognized){show(recognized?'Te escuché decir «'+text+'». La prueba no ejecutó ninguna acción.':'Prueba cancelada.');},
+    transcript(text,recognized){show(recognized?'Te escuché decir «'+text+'». La prueba no ejecutó ninguna acción.'+hint:'Prueba cancelada.');},
     stopped:()=>show('Prueba cancelada.'),
-    error:code=>show(dictationMessage(code)),
+    error:code=>show(dictationMessage(code)+hint),
   });
   const speech=new LocalSpeech(Bridge,onEvent,()=>{
     if(speech.state.status==='error')show('No pude reproducir la prueba. Revisa la salida de audio y la voz seleccionada.');
@@ -54,6 +60,7 @@ export function voiceCheck(settings:Settings){
       if(!device.microphone)notes.push('Windows no detecta un micrófono.');
       if(!device.resources)notes.push('Reinstala los recursos locales de Whisper y Silero.');
       if(!device.memory)notes.push('Cierra aplicaciones para liberar memoria.');
+      if(device.resources&&device.memory&&device.model)notes.push(device.model==='base'?'Modelo local Whisper Base.':'Modo de memoria reducida con Whisper Tiny. Cierra otras aplicaciones para usar Base.');
       if(settings.voiceInputMode!=='local')notes.push('Selecciona entrada local para conversar.');
       else if(settings.chatProvider==='codex'&&!settings.voiceCodexEnabled)notes.push('Activa Voz con Codex para conversar en ese chat.');
       else if(!settings.voiceWakeEnabled)notes.push('Activa «Novo» para iniciar por voz.');

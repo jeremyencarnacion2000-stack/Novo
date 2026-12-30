@@ -1,10 +1,32 @@
 use serde_json::Value;
+mod conditioning;
 #[cfg(any(windows, test))]
 pub(crate) mod phrase;
 
 const MAX_SAMPLES: usize = 16_000 * 20;
 const MEMORY_FLOOR: u64 = 512 * 1024 * 1024;
 const MODEL_BUDGET: u64 = 400 * 1024 * 1024;
+const BASE_MODEL: &str = "ggml-base-q5_1.bin";
+const LIGHT_MODEL: &str = "ggml-tiny-q5_1.bin";
+
+fn voice_model(available: u64) -> &'static str {
+    if available >= MEMORY_FLOOR + 620 * 1024 * 1024 {
+        BASE_MODEL
+    } else {
+        LIGHT_MODEL
+    }
+}
+
+// For a brief, ambiguous utterance use the Spanish UI language rather than
+// guessing across all Whisper languages. Respect an explicit choice always.
+fn input_languages<'a>(selected: &'a str, spanish_ui: bool, length: usize) -> (&'a str, &'a str) {
+    match selected {
+        "auto" if spanish_ui && length <= 8 * 16000 => ("es", "auto"),
+        "auto" => ("auto", "es"),
+        _ => (selected, selected),
+    }
+}
+
 const CAPTURE_BUFFERS: usize = 3;
 
 #[derive(Default)]
@@ -112,18 +134,24 @@ struct SignalGate {
     voiced: usize,
     quiet: usize,
     floor: Option<f64>,
-    startup_zeros: usize,
 }
 impl SignalGate {
     fn push(&mut self, samples: &[i16]) -> bool {
         if samples.is_empty() {
             return false;
         }
-        let level = rms(samples);
+        // In parallel with full-band energy, emphasize changes between
+        // samples. A steady low-frequency fan can mask quiet consonants.
+        let delta = (samples
+            .windows(2)
+            .map(|p| (f64::from(p[1]) - f64::from(p[0])).powi(2))
+            .sum::<f64>()
+            / samples.len() as f64)
+            .sqrt();
+        let level = rms(samples).max(delta * 3.0);
         // Some audio drivers deliver empty buffers while waking up. Do not pin
         // the acoustic floor to digital zero before the first live frame.
-        if self.recent.is_empty() && level == 0.0 && self.startup_zeros < 8000 {
-            self.startup_zeros += samples.len();
+        if self.recent.is_empty() && level == 0.0 {
             return false;
         }
         self.recent.push_back((level, samples.len()));
@@ -136,7 +164,7 @@ impl SignalGate {
         let low = levels[(levels.len() - 1) / 5];
         let floor = self.floor.map_or(low, |old| old.min(low));
         self.floor = Some(floor);
-        let threshold = (floor * 1.8).max(110.);
+        let threshold = (floor * 1.8).max(85.);
         if !self.has_speech() {
             // Count early speech retroactively when the first pause arrives.
             self.voiced = 0;
@@ -162,45 +190,47 @@ impl SignalGate {
     }
 }
 
-// A single unprompted retry for short rejected clips. Remove low-frequency
-// rumble, reduce stationary background in pauses, and boost quiet speech.
-// No gain for silence, no clipping, and no change to transcript thresholds.
-fn recovery_audio(samples: &[i16]) -> Option<Vec<i16>> {
-    if !(4800..=16000 * 10).contains(&samples.len()) {
-        return None;
+fn condition_audio(samples: &[i16]) -> Option<Vec<i16>> {
+    conditioning::enhance(samples)
+}
+
+#[test]
+fn model_and_language_respect_memory_and_explicit_settings() {
+    assert_eq!(voice_model(MEMORY_FLOOR + MODEL_BUDGET), LIGHT_MODEL);
+    assert_eq!(voice_model(2048 * 1024 * 1024), BASE_MODEL);
+    assert_eq!(input_languages("en", true, 12000), ("en", "en"));
+    assert_eq!(input_languages("es", false, 12000), ("es", "es"));
+    assert_eq!(input_languages("auto", true, 12000), ("es", "auto"));
+    assert_eq!(input_languages("auto", false, 12000), ("auto", "es"));
+    assert_eq!(input_languages("auto", true, 200000), ("auto", "es"));
+}
+
+#[test]
+fn quiet_speech_over_loud_hum_after_slow_driver_start() {
+    let mut gate = SignalGate::default();
+    for _ in 0..15 {
+        gate.push(&[0; 1600]);
     }
-    let (mut previous, mut filtered) = (0., 0.);
-    let mut peak: f64 = 0.;
-    let mut pcm: Vec<f64> = samples
-        .iter()
-        .map(|&sample| {
-            let input = f64::from(sample);
-            filtered = input - previous + 0.97 * filtered;
-            previous = input;
-            peak = peak.max(filtered.abs());
-            filtered
-        })
-        .collect();
-    let levels: Vec<_> = pcm
-        .chunks(320)
-        .map(|chunk| (chunk.iter().map(|v| v * v).sum::<f64>() / chunk.len() as f64).sqrt())
-        .collect();
-    let mut ranked = levels.clone();
-    ranked.sort_by(f64::total_cmp);
-    let floor = ranked[ranked.len() / 10];
-    if ranked[ranked.len() * 9 / 10] < (floor * 1.5).max(70.) {
-        return None;
+    let frame = |voice: f64| {
+        (0..1600)
+            .map(|i| {
+                let t = i as f64 * std::f64::consts::TAU / 16000.;
+                (700. * (100. * t).sin() + voice * (2200. * t).sin()) as i16
+            })
+            .collect::<Vec<_>>()
+    };
+    for _ in 0..16 {
+        gate.push(&frame(0.));
     }
-    let gain = (26000. / peak).min(12.);
-    let mut envelope = 1.;
-    for (chunk, energy) in pcm.chunks_mut(320).zip(levels) {
-        let target = (1. - (floor / energy.max(1.)).powi(2)).clamp(0.18, 1.);
-        for sample in chunk {
-            envelope += (target - envelope) * if target > envelope { 0.02 } else { 0.002 };
-            *sample *= gain * envelope;
-        }
+    assert!(!gate.has_speech());
+    for _ in 0..5 {
+        gate.push(&frame(600.));
     }
-    Some(pcm.into_iter().map(|v| v.round() as i16).collect())
+    assert!(gate.has_speech());
+    for _ in 0..11 {
+        assert!(!gate.push(&frame(0.)));
+    }
+    assert!(gate.push(&frame(0.)));
 }
 
 #[cfg(test)]
@@ -251,13 +281,13 @@ fn silent_driver_start_does_not_make_a_fan_sound_like_a_command() {
 #[cfg(test)]
 #[test]
 fn recovery_is_bounded_and_does_not_amplify_silence() {
-    assert!(recovery_audio(&[0; 16000]).is_none());
-    assert!(recovery_audio(&vec![10; 160001]).is_none());
+    assert!(condition_audio(&[0; 16000]).is_none());
+    assert!(condition_audio(&vec![10; MAX_SAMPLES + 1]).is_none());
     let mut quiet = vec![0; 16000];
     for (i, v) in quiet[3200..11200].iter_mut().enumerate() {
         *v = (300.0 * (i as f64 * 0.1).sin()) as i16;
     }
-    let recovered = recovery_audio(&quiet).unwrap();
+    let recovered = condition_audio(&quiet).unwrap();
     assert_eq!(recovered.len(), quiet.len());
     assert!(rms(&recovered) > rms(&quiet) * 5.);
     assert!(recovered.iter().all(|v| v.unsigned_abs() <= 26000));
@@ -280,7 +310,8 @@ pub async fn voice_check(app: tauri::AppHandle) -> Result<serde_json::Value, Str
         tauri::async_runtime::spawn_blocking(move || {
             let microphone = unsafe { windows::Win32::Media::Audio::waveInGetNumDevs() > 0 };
             let resources = native::resources(&app).is_ok();
-            let memory = memory_ready(native::available_memory());
+            let available = native::available_memory();
+            let memory = memory_ready(available);
             let mut activation = "unavailable";
             if let (Some(windir), Ok(script)) = (
                 std::env::var_os("WINDIR"),
@@ -312,7 +343,7 @@ pub async fn voice_check(app: tauri::AppHandle) -> Result<serde_json::Value, Str
                 }
             }
             serde_json::json!({"microphone":microphone, "resources":resources,
-                "memory":memory, "activation":activation})
+                "memory":memory, "activation":activation, "model":if voice_model(available)==BASE_MODEL {"base"}else{"tiny"}})
         })
         .await
         .map_err(|_| "speech_unavailable".to_string())
@@ -425,8 +456,10 @@ mod tests {
     #[test]
     fn silence_and_brief_noise_never_become_a_spoken_request() {
         let mut gate = SignalGate::default();
+        // A live room has a nonzero noise floor. Digital startup zeros
+        // have their own regression above, and are not a calibration.
         for _ in 0..10 {
-            gate.push(&[0; 1600]);
+            gate.push(&[10; 1600]);
         }
         assert!(!gate.has_speech());
         gate.push(&[2000; 1600]);

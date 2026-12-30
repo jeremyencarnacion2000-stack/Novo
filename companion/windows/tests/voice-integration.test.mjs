@@ -77,8 +77,9 @@ test('settings check reports actual capabilities, and test transcripts stay out 
   get('voice').fire('click');await flush();
   assert.match(get('report').textContent,/Whisper y Silero verificados/);
   get('mic').fire('click');await flush();
-  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor'});
+  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor',signal:'quiet'});
   assert.match(get('feedback').textContent,/Abre Editor/);
+  assert.match(get('feedback').textContent,/señal es baja/);
   assert.equal(sent('desktop_app_open').length+sent('novo_chat_start').length+sent('codex_chat_send').length,0);
   get('speaker').fire('click');await flush();
   assert.equal(sent('voice_speak').length,1);
@@ -95,7 +96,7 @@ test('Codex requires distinct consent, reads the answer, listens again and never
   assert.equal(sent('codex_chat_send').length,1);assert.equal(sent('voice_speak').at(-1).text,'Respuesta de Codex');
   emit('novo-speech-state',{requestId:last('voice_speak'),state:'finished'});await flush(420);
   assert.equal(sent('voice_input_start').length,2);
-  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor'});await flush();
+  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor',signal:'quiet'});await flush();
   assert.equal(sent('codex_chat_send').length,1);assert.equal(sent('desktop_app_open').length,0);assert.equal(State.voiceSession,false);
 });
 test('natural control, plan consent and exact payloads remain separate',()=>{
@@ -107,4 +108,28 @@ test('natural control, plan consent and exact payloads remain separate',()=>{
   assert.equal(d.interpret('Planifica: abre Editor y luego abre Calculadora').sequence,undefined);
   assert.equal(d.interpret('Pon la música').quick.action,'play');
   assert.equal(d.interpret('No pongas la música').quick,undefined);
+});
+
+test('wake recovers after a transient microphone error and accepts consecutive calls without duplicates',async t=>{
+  const waits=setup(t);
+  const invoke=internals.invoke;
+  let failed=false;
+  internals.invoke=async(cmd,args)=>{
+    if(cmd==='voice_wake_wait'&&!failed){failed=true;throw new Error('wake_busy');}
+    return invoke(cmd,args);
+  };
+  let events=0;
+  const onWake=()=>{events++;};
+  window.addEventListener(NOVO_WAKE_EVENT,onWake);
+  t.after(()=>window.removeEventListener(NOVO_WAKE_EVENT,onWake));
+  registerVoiceWake(()=>assert.fail('chat already open'));
+  await flush(480);
+  assert.equal(waits.length,1);
+  for(let i=0;i<3;i++){
+    waits[i].resolve(true);
+    await flush(510);
+    assert.equal(events,i+1);
+    assert.equal(waits.length,i+2);
+  }
+  assert.equal(new Set(waits.map(w=>w.args.requestId)).size,4);
 });
