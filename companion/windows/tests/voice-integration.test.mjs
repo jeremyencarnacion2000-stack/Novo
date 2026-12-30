@@ -154,3 +154,16 @@ test('Whisper Small is an explicit local download, separate from dictation and c
   assert.equal(sent('voice_precision').at(-1).enabled,false);
   assert.equal(sent('voice_input_start').length+sent('novo_chat_start').length,0);
 });
+
+test('hands-free corrections stay local without an app launch or a chat request',async t=>{
+  setup(t);
+  const view=buildPrompt(()=>{});t.after(()=>view.dispose());
+  view.el.querySelector('.chat-input').value='';
+  await flush();window.dispatchEvent(new Event(NOVO_WAKE_EVENT));await flush();
+  const id=last('voice_input_start');
+  assert.ok(id);
+  emit('novo-voice-input',{requestId:id,state:'finished',text:'Abre Editor, no, espera'});
+  await flush();
+  assert.equal(sent('desktop_app_open').length+sent('novo_chat_start').length+sent('codex_chat_send').length,0);
+  assert.match(sent('voice_speak').at(-1).text,/No hice cambios/);
+});

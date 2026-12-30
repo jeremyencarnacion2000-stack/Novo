@@ -77,7 +77,7 @@ export function buildCodexPrompt(onHeightChange: () => void): ViewHost {
       const auto=source==='wake'&&automatic&&recognized&&enabled()&&!input.value&&!busy&&ready;
       automatic=false;
       if(auto){
-        const intent=dialogue.interpret(text);
+        const intent=dialogue.interpretHandsFree(text);
         if(intent.close){finishVoice();status.textContent='Conversación finalizada.';return;}
         if(intent.command||intent.sequence||intent.planGoal||intent.clarify||localControlIntent(text)||desktopPlanningGoal(text)){
           finishVoice();status.textContent='Para controlar Windows, elige Cuenta Novo. No envié esta orden a Codex.';return;

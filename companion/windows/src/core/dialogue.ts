@@ -111,6 +111,24 @@ export class Dialogue {
     else if(['focus','pause','resume','remaining'].includes(cmd.kind))this.remember({kind:'focus'})
     else this.clear()
   }
+  // Only for automatic speech turns. Never edit a draft, a field value or an arbitrary app name.
+  interpretHandsFree(raw:string,now=Date.now()):Intent{
+    if(!raw||raw.length>800||/[\x00-\x1f]/.test(raw))return {}
+    const body=request(raw)
+    const normalized=plain(body)
+    // Keep an uncertain command out of both the executor and the remote planner.
+    const conditional=/^(?:no|nunca|evita|sin|si|cuando)\b/.test(normalized)
+    const hasAction=/\b(?:abrir|abr[ea]s?|minimi[czs]\w*|maximi[czs]\w*|paus\w*|reanud\w*|pon(?:gas)?|encien[dt]\w*|apag\w*|activ\w*|desactiv\w*|borr\w*|envi\w*|puls\w*|elimin\w*)\b/.test(normalized)
+    const correction=/\b(?:no|nunca|excepto|pero|solo si|mejor|espera|cancelalo)\b/.test(normalized)
+    const startsAction=/^(?:abre|abrir|maximi[sz]a|minimi[sz]a|restaura|enfoca|pausa|reanuda|pon|activa|desactiva|apaga|enciende)\b/.test(normalized)
+    if((conditional&&hasAction)||(startsAction&&correction))
+      return {clarify:'No hice cambios. ¿Qué quieres que haga?'}
+    const app=normalized.match(/^(abre|abrir|maximiza|minimiza|maximisa|minimisa|restaura|enfoca) (?:el |la )?(block? de notas|calculadora|explorador de archivos|google chrome)$/)
+    if(!app||(!app[1].endsWith('misa')&&!app[2].startsWith('block ')))return this.interpret(raw,now)
+    const verb=app[1].replace(/misa$/,'miza')
+    const target=app[2].endsWith(' de notas')?'bloc de notas':app[2]
+    return this.interpret(verb+' '+target,now)
+  }
   interpret(raw:string,now=Date.now()):Intent{
     if(!raw||raw.length>800||/[\x00-\x1f]/.test(raw))return {}
     if(now>=this.expires||now<this.expires-90000)this.clear()

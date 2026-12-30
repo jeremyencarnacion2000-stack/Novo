@@ -16,6 +16,14 @@ def write_commands(cache):
         archive.extractall(cache / 'fixture-tools')
     root = cache / 'fixture-tools' / 'espeakng_loader'
     dll = ct.CDLL(str(root / 'espeak-ng.dll'))
+    phrases = ('Abre la calculadora.', 'Maximiza el bloc de notas.',
+               'Pon un temporizador de cinco minutos.', 'Abre el explorador de archivos.',
+               'Novo, abre la calculadora.')
+    for index, pcm in enumerate(synthesize(dll, root, phrases)):
+        (cache / f'command-{index}.pcm').write_bytes(pcm)
+
+
+def synthesize(dll, root, phrases, language=b'es', speed=155):
     # Synchronous output to callback, never play through the speakers.
     rate = dll.espeak_Initialize(2, 100, str(root).encode(), 0x8000)
     if not 16000 <= rate <= 48000:
@@ -31,12 +39,10 @@ def write_commands(cache):
 
     dll.espeak_SetSynthCallback(collect)
     dll.espeak_Synth.argtypes = [ct.c_char_p, ct.c_size_t, ct.c_uint, ct.c_int, ct.c_uint, ct.c_uint, ct.c_void_p, ct.c_void_p]
-    if dll.espeak_SetVoiceByName(b'es') != 0:
+    if dll.espeak_SetVoiceByName(language) != 0:
         raise ValueError('Spanish voice unavailable')
-    dll.espeak_SetParameter(1, 155, 0)
-    for index, phrase in enumerate(('Abre la calculadora.', 'Maximiza el bloc de notas.',
-                                    'Pon un temporizador de cinco minutos.', 'Abre el explorador de archivos.',
-                                    'Novo, abre la calculadora.')):
+    dll.espeak_SetParameter(1, speed, 0)
+    for phrase in phrases:
         del data[:]
         text = phrase.encode()
         if dll.espeak_Synth(text, len(text) + 1, 0, 1, 0, 1, None, None) != 0:
@@ -48,7 +54,7 @@ def write_commands(cache):
             i, fraction = divmod(n * rate, 16000)
             a, b = data[i], data[min(i+1,len(data)-1)]
             pcm.append(round(a + (b-a)*fraction/16000))
-        (cache / f'command-{index}.pcm').write_bytes(pcm.tobytes())
+        yield pcm.tobytes()
     dll.espeak_Terminate()
 
 

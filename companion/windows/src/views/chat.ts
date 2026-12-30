@@ -464,9 +464,9 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       startVoiceDraft('wake');
     },350);
   }
-  function canSubmit(){
+  function canSubmit(automatic=false){
     const text=input.value||'';
-    const intent=dialogue.interpret(text);
+    const intent=automatic?dialogue.interpretHandsFree(text):dialogue.interpret(text);
     const local=!State.paused&&controller.state.phase==='idle'&&!controller.state.account?.revocationPending&&
       controller.state.account?.state==='connected'&&((quick&&intent.quick)||intent.clarify||intent.close||intent.listen);
     return !!local || controller.canSend || (controller.canControlDesktop && !!(intent.command||intent.sequence||intent.planGoal||parseDesktopPlan(text)||desktopPlanningGoal(text)));
@@ -509,7 +509,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       handsFree=false;reprompted=false;
       input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();
       // Use the same command parser, permissions and review UI as an explicit Send.
-      if(auto && canSubmit()) void submit();
+      if(auto && canSubmit(true)) void submit(true);
       else if(State.voiceSession)endSession();
     },
     preparing(){
@@ -910,10 +910,10 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     catch{if(currentSpeechTurn(turn)){localExchange={request:localExchange?.request??'',response:t('Windows no permitió cambiar esta ventana. No se aplicaron más acciones.')};localWindows=[];localElements=[];localImage=null;localPixel=null;localPlan=null;planningGoal=null;}}
     finally{localBusy=false;localRequestId=null;if(!disposed&&!applyRoutineMatch(turn)){draw();if(currentSpeechTurn(turn)&&!review)playback.readReply(speakLocalResult);onHeightChange();}}
   }
-  async function submit(){if(dictation?.isListening){dictation.stop();return;}if(!input.value.trim()||!canSubmit()||localBusy)return;const text=input.value;
+  async function submit(automatic=false){if(dictation?.isListening){dictation.stop();return;}if(!input.value.trim()||!canSubmit(automatic)||localBusy)return;const text=input.value;
     const turn=++speechTurn;playback.stop();followLatest=true;
     review=null;target=undefined;retryVoice.hidden=true;voiceStatus.hidden=true;
-    const intent=dialogue.interpret(text);
+    const intent=automatic?dialogue.interpretHandsFree(text):dialogue.interpret(text);
     if(intent.close){
       voiceDraft=false;input.value='';endSession();dialogue.clear();
       localExchange={request:text,response:'De acuerdo. Conversación finalizada.'};draw();return;

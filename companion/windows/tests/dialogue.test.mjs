@@ -41,3 +41,23 @@ test('bounded window sequences, ambiguity and sensitive controls',()=>{
   assert.equal(d.interpret('Hablemos').listen,true);
   assert.equal(d.interpret('Hablemos, prefiero estudiar hoy').prompt,'prefiero estudiar hoy');
 });
+
+test('hands-free repair is scoped to whole app commands and preserves the action',()=>{
+  const d=new Dialogue();
+  for(const [verb,action] of [['maximisa','maximize'],['minimisa','minimize'],['abre','open']]){
+    for(const name of ['block','bloc'])
+      assert.deepEqual(d.interpretHandsFree('Novo, '+verb+' el '+name+' de notas.').command,{appId:'notepad',action});
+  }
+  assert.equal(d.interpret('abre el block de notas').command.appId,'block de notas');
+  assert.equal(d.interpretHandsFree('abre el blog de notas personal').command.appId,'blog de notas personal');
+  assert.equal(d.interpretHandsFree('escribe en Buscar de Editor el texto minimisa el block de notas').command.target.value,'minimisa el block de notas');
+  assert.equal(d.interpretHandsFree('apaga el wifi').command.action,'inspect');
+  assert.equal(d.interpretHandsFree('pon un temporizador de diez minutos').quick.minutes,10);
+});
+test('spoken negations, conditions and corrections stop before planning',()=>{
+  const d=new Dialogue();
+  for(const s of ['Novo, no, abre la calculadora','No abras el bloc de notas','Si te digo abre Google Chrome, ¿qué pasa?',
+    'Abre la calculadora, no, espera','Nunca apagues el wifi','Abre Google Chrome solo si te lo digo']){
+    assert.deepEqual(Object.keys(d.interpretHandsFree(s)),['clarify'],s);
+  }
+});
