@@ -30,6 +30,15 @@ export async function prepareVoiceResources() {
   if (process.env.GITHUB_ACTIONS === 'true' && lock.engine) {
     const extra = JSON.parse(await readFile(join(root, 'voice-precision.json'), 'utf8'));
     await download(extra, join(cache, extra.name), 192 * 1024 * 1024);
+    if (process.platform === 'win32' && process.arch === 'x64') {
+      // Generate known speech for regression checks only. Nothing from this
+      // directory is copied to the app. Never use a user's microphone.
+      const name = 'espeakng_loader-0.2.4-py3-none-win_amd64.whl';
+      const sha256 = '41f1e08ac9deda2efd1ea9de0b81dab9f5ae3c4b24284f76533d0a7b1dd7abd7';
+      const url = 'https://files.pythonhosted.org/packages/9d/ed/a3d872fbad4f3a3f3db0e8c31768ab14e77cd77306de16b8b20b1e1df7ea/' + name;
+      await download({name, sha256, url}, join(cache, name));
+      execFileSync('python', ['-I', join(root, 'tests/fixtures/speech/commands.py'), cache], { windowsHide: true, timeout: 60000 });
+    }
   }
   const quote = value => `'${value.replaceAll("'", "''")}'`;
   // CI can inherit PowerShell 7 modules; load Archive from the invoked host.

@@ -1038,6 +1038,7 @@ mod fixture_acceptance {
             ),
         ];
         let mut passed = [0, 0, 0];
+        let mut commands = [0, 0, 0];
         let cache = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.tmp/voice-download");
         let mut models = vec![
             (LIGHT_MODEL, resources.join(LIGHT_MODEL)),
@@ -1051,10 +1052,45 @@ mod fixture_acceptance {
         } else {
             assert!(std::env::var_os("GITHUB_ACTIONS").is_none());
         }
-        for (locale, bytes) in clips {
+        let mut cases = clips
+            .into_iter()
+            .map(|(id, pcm)| {
+                (
+                    id,
+                    pcm.to_vec(),
+                    "unarcoirisoarcoirisesunfenomenooptico",
+                    false,
+                )
+            })
+            .collect::<Vec<_>>();
+        if cache.join("command-0.pcm").is_file()
+            || (cfg!(target_arch = "x86_64") && std::env::var_os("GITHUB_ACTIONS").is_some())
+        {
+            for (i, (id, expected)) in [
+                ("open", "abrelacalculadora"),
+                ("maximize", "maximizaelblocdenotas"),
+                ("timer", "ponuntemporizadordecincominutos"),
+                ("files", "abreelexploradordearchivos"),
+                ("wake", "novoabrelacalculadora"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                cases.push((
+                    id,
+                    fs::read(cache.join(format!("command-{i}.pcm"))).unwrap(),
+                    expected,
+                    true,
+                ));
+            }
+        }
+        for (locale, bytes, expected, command) in cases {
             for (variant, scale, noise) in
                 [("clean", 1., 0.), ("quiet", 0.065, 0.), ("fan", 0.40, 560.)]
             {
+                if command && variant == "quiet" {
+                    continue;
+                }
                 let mut pcm = vec![0; 6400];
                 pcm.extend(
                     bytes
@@ -1135,15 +1171,27 @@ mod fixture_acceptance {
                             .chars()
                             .filter(|c| c.is_alphanumeric())
                             .collect();
-                        plain == "unarcoirisoarcoirisesunfenomenooptico"
+                        plain.replace('5', "cinco") == expected
                     });
                     if matched {
-                        passed[index] += 1;
+                        if command {
+                            commands[index] += 1;
+                        } else {
+                            passed[index] += 1;
+                        }
                     }
                     writeln!(std::io::stdout(),"VOICE_AB {locale} {variant} {model} accepted={} exact={matched} ms={} fixture={:?}",result.is_ok(),started.elapsed().as_millis(),fixture).unwrap();
                 }
             }
         }
+        writeln!(
+            std::io::stdout(),
+            "VOICE_AB command match out of ten: tiny={} base={} small={}",
+            commands[0],
+            commands[1],
+            commands[2]
+        )
+        .unwrap();
         writeln!(
             std::io::stdout(),
             "VOICE_AB exact and accepted out of nine: tiny={} base={} small={}",
