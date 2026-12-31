@@ -217,3 +217,37 @@ decoder latency, not recording content or transcripts.
 sets meet the earlier accuracy/latency gate and the real Windows capture,
 wake, action receipts and reply pipeline pass on representative hardware.
 Do not optimize thresholds solely against a single speaker's test clip.
+
+## Hybrid recognition experiment: explicit, bounded cloud fallback
+
+`hybrid-voice.mjs` is a test-only consent/capture boundary. It has no
+network destination, credentials, recorder, settings access or executor.
+The seven mock tests cover off-by-default consent, exact native wake
+receipt, a single bounded command clip, stale or mismatched sessions,
+cancellation/revocation races, invalid responses and a never-settling
+provider. A positive result is a non-executable transcription candidate.
+
+The current web feature POSTs audio to `/api/ai/transcribe`, authenticated
+by a NextAuth user session; `lib/whisper.ts` sends it to OpenAI's
+`whisper-1` in Spanish. The Companion currently uses a separate
+device/OAuth authorization model; its cloud mode uses Web Speech for manual
+dictation, while SAPI local wake and the native local capture path are
+distinct. Reusing the authenticated web endpoint unmodified, granting
+voice upload via a broad chat permission, or streaming continuously would
+be incorrect.
+
+The next integration must be separately opt-in, with an explicit account
+and device-bound voice transcription scope, a server-side kill switch off
+by default, bounded PCM or a validated WAV, no background audio preceding
+the trusted wake, and no audio retention or logging. Enforce the byte limit
+during streaming, verify the active device/grant and rate limit before
+calling the provider, and check the same authorization after the response.
+Do not place server keys in the Companion. The native capture must cancel
+on pause, lock, playback or revoked consent; the client must discard stale
+results (a network cancellation cannot retract already transmitted audio).
+The local detector, actual audio capture, provider performance and
+execution receipts are separate gates and have not been validated by this
+mock. Do not enable a network destination or ship the experiment as-is.
+
+Run `node --test tests/hybrid-voice-lab.test.mjs`. No recording, API call,
+window control or charge occurs in these tests.
