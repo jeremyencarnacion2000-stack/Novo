@@ -1,5 +1,6 @@
 """Reproducible local evaluation. Outputs only aggregate scores, never recorded speech."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import sys
 import espeakng_loader
@@ -13,8 +14,6 @@ from pathlib import Path
 
 import miniaudio
 import numpy as np
-import onnxruntime as ort
-from kokoro_onnx import Kokoro
 
 from engine import CommandLab, HERE
 
@@ -27,6 +26,9 @@ VOICES = ['ef_dora', 'em_santa', 'em_alex']
 
 
 def synthesize(root, groups):
+    import onnxruntime as ort
+    ort.disable_telemetry_events()
+    from kokoro_onnx import Kokoro
     config = ort.SessionOptions()
     config.intra_op_num_threads = 2
     config.inter_op_num_threads = 1
@@ -75,11 +77,12 @@ def public_speech(folder):
         yield 'public', None, 'read', np.array(audio.samples, dtype=np.float32)
 
 
-def score(model, cases):
+def score(model, cases, overlap=False):
     rows = []
-    for group, expected, variant, samples in cases:
-        result = model.replay(samples)
-        rows.append(dict(group=group, expected=expected, variant=variant, **result))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for group, expected, variant, samples in cases:
+            result = model.overlap(samples, pool) if overlap else model.replay(samples)
+            rows.append(dict(group=group, expected=expected, variant=variant, **result))
     command = ['node', '--import', './tests/setup.mjs', 'scripts/voice-lab/score.mjs']
     if model.guarded:
         command.append('--guarded')
@@ -92,9 +95,11 @@ def main():
     parser.add_argument('assets', type=Path)
     parser.add_argument('--fleurs', type=Path)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--overlap', action='store_true', help='Guarded parallel replay with connector corroboration')
     mode.add_argument('--guarded', action='store_true', help='Test expanded alternatives and a separate launch verb check')
     mode.add_argument('--contrast', action='store_true', help='Use a second bounded vocabulary instead of free recognition')
     args = parser.parse_args()
+    args.guarded = args.guarded or args.overlap
     for filename, digest in ASSETS.items():
         if hashlib.sha256((args.assets/filename).read_bytes()).hexdigest() != digest:
             raise ValueError(f'Asset mismatch: {filename}')
@@ -112,7 +117,7 @@ def main():
         start = time.perf_counter()
         model = CommandLab(Path(tmp)/'vosk-model-small-es-0.42', args.contrast, args.guarded)
         print('Model load ms', round((time.perf_counter()-start)*1000), flush=True)
-        return score(model, cases)
+        return score(model, cases, args.overlap)
 
 
 if __name__ == '__main__':

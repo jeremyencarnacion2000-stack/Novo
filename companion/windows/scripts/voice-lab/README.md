@@ -114,3 +114,26 @@ capture. Median verification on the critical path was 147 ms synchronous
 and 14 ms after overlap. This measures only remaining file verification.
 On Windows, compare `resourceValidationMs` with native total time.
 `modelPreflightMs` overlaps capture and must not be added to the total.
+
+## Parallel replay
+
+Run the same replay with `--overlap` instead of `--guarded`. Two decoders
+share the acoustic model but own separate recognizers. Only a final result
+can reach the scorer. An early "abre" may queue the launch veto. A wake
+prefix requires recalculating that veto after the final wake boundary.
+A low-confidence article or "de" requires exact agreement across the entire
+utterance, a 0.60 floor and a 0.90 geometric mean. Action words, nouns,
+numbers and the wake still require 0.90 individually. Run the guard tests
+with `python scripts/voice-lab/test_engine.py`.
+
+Linux CPU replay accepted 194 of 220 intended commands, deferred 26 and
+matched none of 452 negatives. Median elapsed decoder time was 127 ms
+and p95 was 434 ms. Only 6 of 20 transfer commands passed. These results
+block promotion. The parallel measurement includes all outstanding work
+and is not the sum of worker times. The engine never dispatches commands.
+
+The Windows validation job also runs the pinned Whisper executable against
+five synthetic waveforms with the Spanish desktop vocabulary. It checks the
+first pass before confidence filtering or retry, without microphone capture,
+conditioning, real wake detection or execution. The job tests that the engine
+runs. A successful job does not imply that every intent matched.

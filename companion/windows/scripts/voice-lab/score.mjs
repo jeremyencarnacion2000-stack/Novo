@@ -64,10 +64,10 @@ for(const {name,positive,reject} of fixtures.concat({name:'public',positive:[],r
       else wrong++;
     }
     const measured=positive.length?batch.filter(r=>r.expected):batch;
-    const times=measured.map(r=>Math.round(r.ms+(r.openMs??0)+(r.verbMs??0)));
+    const times=measured.map(r=>Math.round(r.wallMs??(r.ms+(r.openMs??0)+(r.verbMs??0))));
     const p95=percentile(times,.95);
     const p50=percentile(times,.50);
-    const finalP95=percentile(measured.map(r=>Math.round(r.finalMs+(r.openFinalMs??0)+(r.verbMs??0))),.95);
+    const finalP95=measured.some(r=>r.wallMs!=null)?null:percentile(measured.map(r=>Math.round(r.finalMs+(r.openFinalMs??0)+(r.verbMs??0))),.95);
     console.log(JSON.stringify({name,variant,correct,wrong,deferred,negative,before,afterAlignment:uncovered,falseActions,p50,p95,finalP95}));
     if(wrong||falseActions||correct<.95*(correct+wrong+deferred)||(positive.length&&p95>400))passed=false;
   }

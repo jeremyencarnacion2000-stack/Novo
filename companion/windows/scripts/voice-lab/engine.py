@@ -2,6 +2,7 @@
 No microphone, network, OS actions or partial-result dispatch.
 """
 import json
+import math
 import time
 from pathlib import Path
 
@@ -30,6 +31,27 @@ def coverage(samples, words):
     return bool(max(start, tail, *gaps) <= 120)
 
 
+def confident_words(text, words, corroboration=False):
+    if not words or text.split() != [w['word'] for w in words]:
+        return False
+    if all(.90 <= w['conf'] <= 1 for w in words):
+        return True
+    # Only the experimental path can defer a weak connector to the second
+    # decoder. A single uncertain action, unit, duration, wake or noun fails.
+    return (corroboration and
+            all((.60 if w['word'] in {'el', 'la', 'de'} else .90) <= w['conf'] <= 1
+                for w in words) and
+            sum(math.log(w['conf']) for w in words) >= len(words)*math.log(.90))
+
+
+def verb_check(model, samples, wake_end):
+    offset = max(0, int(16000*wake_end))
+    prefix = samples[offset:offset+16000]
+    decoder = vosk.KaldiRecognizer(model, 16000)
+    decoder.AcceptWaveform((np.clip(prefix, -1, 1)*32767).astype('<i2').tobytes())
+    return json.loads(decoder.FinalResult())['text']
+
+
 class CommandLab:
     def __init__(self, path, contrast=False, guarded=False):
         vosk.SetLogLevel(-1)
@@ -49,7 +71,7 @@ class CommandLab:
                 if word != '[unk]' and self.model.vosk_model_find_word(word) < 0:
                     raise ValueError(f'Unsupported grammar word: {word}')
 
-    def decode(self, samples, restricted):
+    def decode(self, samples, restricted, *, corroboration=False, on_open=None):
         started = time.perf_counter()
         grammar = self.grammar if restricted else self.variant
         options = [grammar] if grammar else []
@@ -62,6 +84,11 @@ class CommandLab:
         for offset in range(0, len(data), 3200):
             if decoder.AcceptWaveform(data[offset:offset+3200]):
                 parts.append(json.loads(decoder.Result()))
+            elif on_open and 16000 <= offset+3200 <= 22400:
+                partial = json.loads(decoder.PartialResult()).get('partial', '')
+                if partial.split()[:1] == ['abre']:
+                    on_open()
+                    on_open = None
         last = time.perf_counter()
         parts.append(json.loads(decoder.FinalResult()))
         words = [w for part in parts for w in part.get('result', [])]
@@ -70,11 +97,11 @@ class CommandLab:
             end = time.perf_counter()
             return dict(openText=text, openMs=round((end-started)*1000, 1),
                         openFinalMs=round((end-last)*1000, 1))
-        confident = (bool(words) and text.split() == [w['word'] for w in words]
-                     and all(.90 <= w['conf'] <= 1 for w in words))
+        confident = confident_words(text, words, corroboration)
         aligned = confident and coverage(samples, words)
         end = time.perf_counter()
         return dict(text=text, confident=confident, aligned=aligned,
+                    weakConnector=confident and any(w['conf'] < .90 for w in words),
                     wakeEnd=words[0]['end'] if aligned and text.startswith('novo ') else 0,
                     ms=round((end-started)*1000, 1), finalMs=round((end-last)*1000, 1))
 
@@ -90,10 +117,35 @@ class CommandLab:
         # Both full passes still include any wake, negation and trailing clause.
         if self.guarded and result['aligned'] and result['text'].startswith(('abre ', 'novo abre ')):
             started = time.perf_counter()
-            offset = max(0, int(16000*result['wakeEnd']))
-            prefix = samples[offset:offset+16000]
-            decoder = vosk.KaldiRecognizer(self.model, 16000)
-            decoder.AcceptWaveform((np.clip(prefix, -1, 1)*32767).astype('<i2').tobytes())
-            result['verb'] = json.loads(decoder.FinalResult())['text']
+            result['verb'] = verb_check(self.model, samples, result['wakeEnd'])
             result['verbMs'] = round((time.perf_counter()-started)*1000, 1)
+        return result
+
+    def overlap(self, samples, pool):
+        """Two full passes on separate recognizers. Speculation never emits a command."""
+        if not self.guarded:
+            raise ValueError('Guarded grammar required')
+        started = time.perf_counter()
+        alternative = pool.submit(self.decode, samples, False)
+        prefix = None
+
+        def prepare_verb():
+            nonlocal prefix
+            prefix = pool.submit(verb_check, self.model, samples, 0)
+
+        try:
+            result = self.decode(samples, True, corroboration=True, on_open=prepare_verb)
+            if result['aligned'] and result['text'].startswith(('abre ', 'novo abre ')):
+                if prefix is not None and result['wakeEnd'] == 0:
+                    result['verb'] = prefix.result()
+                else:
+                    result['verb'] = verb_check(self.model, samples, result['wakeEnd'])
+            result.update(alternative.result())
+            if result['weakConnector'] and result['text'] != result['openText']:
+                result['aligned'] = False
+        finally:
+            for job in (alternative, prefix):
+                if job is not None and not job.cancel():
+                    job.result()
+        result['wallMs'] = round((time.perf_counter()-started)*1000, 1)
         return result
