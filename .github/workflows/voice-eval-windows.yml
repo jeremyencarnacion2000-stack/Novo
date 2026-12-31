@@ -1,0 +1,32 @@
+name: Novo voice validation only
+on:
+  push:
+    branches: [codex/novo-voice-evaluation]
+    paths:
+      - 'companion/windows/**'
+      - '.github/workflows/voice-eval-windows.yml'
+permissions:
+  contents: read
+concurrency:
+  group: voice-eval-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: companion/windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare pinned Windows recognition resources
+        run: node scripts/voice-resources.mjs
+      - name: Check Windows file locks, cancellation and overlap
+        run: cargo test --release --locked --manifest-path tests/project-work-harness/Cargo.toml --test voice_assets -- --include-ignored --nocapture --test-threads=1
+      - name: Voice routing regression checks
+        run: node --import ./tests/setup.mjs --test tests/voice-lab.test.mjs tests/dialogue.test.mjs
