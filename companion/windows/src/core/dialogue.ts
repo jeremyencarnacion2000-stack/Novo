@@ -17,11 +17,11 @@ const short=(s:string)=>s.trim().replace(/^[¿¡]+/,'').replace(/[.!?]+$/,'').tr
 
 // Strip only whole, leading request frames. Never search for a command inside a quotation.
 function request(raw:string){
-  return short(raw).replace(/^(?:oye[, ]+)?novo[,.: ]+/iu,'').replace(/^[¿¡]+/,'')
+  return short(raw).replace(/^(?:oye[, ]+)?(?:novo[,.:!?¿¡ ]+){1,3}/iu,'').replace(/^[¿¡]+/,'')
     .replace(/^(?:y ahora|ahora|despu[eé]s|entonces|luego|por favor)[, ]+/iu,'')
     .replace(/^(?:(?:me )?(?:puedes|podr[ií]as)|(?:quiero|necesito|me gustar[ií]a) que(?: me)?|hazme el favor de)\s+/iu,'')
     .replace(/^(?:por favor|me)[, ]+/iu,'').replace(/,?\s+por (?:favor|fa)$/iu,'').trim()
-    .replace(/^(?:abres|abras|abrirme|abrir|[aá]breme)\s+/iu,'abre ')
+    .replace(/^(?:abra|abres|abras|abrirme|abrir|[aá]breme)\s+/iu,'abre ')
     .replace(/^(?:minimices|minimizarme|minimizar)\s+/iu,'minimiza ')
     .replace(/^(?:maximices|maximizarme|maximizar)\s+/iu,'maximiza ')
     .replace(/^(?:restaures|restaurarme|restaurar)\s+/iu,'restaura ')
@@ -54,7 +54,7 @@ function desktop(text:string,id?:string):Intent{
   // Closing is not minimizing and must never terminate a process. Use the
   // existing observed-control review path, scoped to the last verified app.
   // The spaced form is an ordinary Spanish ASR tokenization, not a wake alias.
-  if(/^(?:cierra ?(?:lo|la)|cierra esa ventana)$/.test(s))
+  if(/^(?:cierr[ae](?: ?(?:lo|la))?|cierr[ae] esa ventana)$/.test(s))
     return id?{command:{appId:id,action:'inspect',target:{kind:'invoke',label:'Cerrar ventana'}}}:
       {clarify:'¿Qué ventana quieres cerrar? Dime la aplicación.'}
   for(const [pattern,action] of references)if(pattern.test(s))
@@ -133,6 +133,12 @@ export class Dialogue {
     // display requests into window operations, even with an active app.
     if(/^(?:minimi[sz]a|maximi[sz]a|restaura) (?:(?:el|la|los|las) )?(?:potencia|intensidad|luz|luces|iluminacion|brillo|volumen|temperatura|sonido|velocidad|consumo)\b/.test(normalized))
       return {clarify:'¿Qué dispositivo o ajuste quieres cambiar?'}
+    // "Sierra" is an acoustically plausible transcription of "cierra" in
+    // Spanish, but it is also a different word. Ask in the active conversation
+    // without selecting, inspecting or closing a window.
+    if(this.topic?.kind==='app'&&now<this.expires&&now>=this.expires-90000&&
+      /^(?:sierra(?: ?l[oa])?|serral[oa])$/.test(normalized))
+      return {clarify:'¿Quieres cerrar la última ventana? Si es así, di «ciérrala».'}
     const app=normalized.match(/^(abre|abrir|maximiza|minimiza|maximisa|minimisa|restaura|enfoca) (?:el |la )?(block? de notas|calculadora|explorador de archivos|google chrome)$/)
     if(!app||(!app[1].endsWith('misa')&&!app[2].startsWith('block ')))return this.interpret(raw,now)
     const verb=app[1].replace(/misa$/,'miza')

@@ -1,10 +1,10 @@
-param([string] $ProbeWave, [switch] $StopOnly, [switch] $WithPhrase, [switch] $CheckOnly)
+param([string] $ProbeWave, [switch] $StopOnly, [switch] $WithPhrase, [switch] $CheckOnly, [ValidateSet('es','en')] [string] $Language = 'es')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $available = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
-$recognizer = $available | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq 'es' } | Select-Object -First 1
+$recognizer = $available | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq $Language } | Select-Object -First 1
 if (-not $recognizer) {
-    $recognizer = $available | Where-Object { $_.Culture.TwoLetterISOLanguageName -eq 'en' } | Select-Object -First 1
+    $recognizer = $available | Where-Object { $_.Culture.TwoLetterISOLanguageName -in @('es','en') } | Select-Object -First 1
 }
 if (-not $recognizer) { exit 2 }
 $engine = [System.Speech.Recognition.SpeechRecognitionEngine]::new($recognizer)
@@ -18,9 +18,11 @@ try {
     }
     $grammar.Append($phrases)
     $engine.LoadGrammar([System.Speech.Recognition.Grammar]::new($grammar))
-    # Keep the original standalone grammar on systems without dictation support.
+    # Keep the standalone grammar when the installed language does not match
+    # the user's speech language. Do not rely on English dictation to cut a
+    # Spanish command (or vice versa).
     $combined = $false
-    if (($WithPhrase -or $CheckOnly) -and !$StopOnly) {
+    if (($WithPhrase -or $CheckOnly) -and !$StopOnly -and $recognizer.Culture.TwoLetterISOLanguageName -eq $Language) {
         try {
             $request = [System.Speech.Recognition.GrammarBuilder]::new()
             $request.Culture = $recognizer.Culture
@@ -29,8 +31,16 @@ try {
             $long = [System.Speech.Recognition.Grammar]::new($request)
             $long.Name = 'novo-request'
             $engine.LoadGrammar($long)
+            # "Novo" is both a full wake and the prefix of a request.
+            # Avoid releasing the device between those two parts when a
+            # speaker pauses briefly. Keep ordinary utterances responsive.
+            $engine.EndSilenceTimeoutAmbiguous = [TimeSpan]::FromMilliseconds(1250)
+            $engine.EndSilenceTimeout = [TimeSpan]::FromMilliseconds(650)
             $combined = $true
-        } catch { $combined = $false }
+        } catch {
+            if ($long) { try { $engine.UnloadGrammar($long) } catch {} }
+            $combined = $false
+        }
     }
     if ($CheckOnly) {
         if ($combined) { [Console]::Write('phrase') } else { [Console]::Write('wake') }

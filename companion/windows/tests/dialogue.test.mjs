@@ -104,3 +104,35 @@ test('contextual close is a reviewed window control and never an ungrounded acti
   assert.deepEqual(d.interpretHandsFree('Novo, abre Codex').command,{appId:'Codex',action:'open'});
   assert.deepEqual(d.interpretHandsFree('Novo, abre Chrome').command,{appId:'chrome',action:'open'});
 });
+
+test('formal Spanish imperative and repeated exact wake names preserve the complete request',()=>{
+  const d=new Dialogue()
+  for(const [text,app] of [
+    ['Novo, abra el bloc de notas.','notepad'],
+    ['Novo, Novo, abre Codex.','Codex'],
+    ['Novo, abra Chrome.','chrome'],
+    ['Novo, novo, novo, abre la calculadora.','calculadora']
+  ]) {
+    const result=d.interpretHandsFree(text)
+    assert.equal(result.command?.action,'open')
+    assert.equal(result.command?.appId,app)
+  }
+  for(const text of ['Novo, habrá Chrome.', 'Novo, a ver Chrome.', 'Nuevo, abra Chrome.',
+    'Novo, nuevo, abre Chrome.', 'Novo, nobo, abre Chrome.', 'Novo, novo, no abras Chrome.'])
+    assert.equal(d.interpretHandsFree(text).command,undefined,text)
+})
+
+test('ambiguous close speech prompts for clarification only in current verified app context',()=>{
+  const d=new Dialogue()
+  d.remember({kind:'app',id:'notepad'},1000)
+  for(const text of ['Novo, sierra.', 'Sierra lo.', 'Serralo.']){
+    const result=d.interpretHandsFree(text,1100)
+    assert.ok(result.clarify)
+    assert.equal(result.command,undefined)
+  }
+  const intended=d.interpretHandsFree('Cierra',1200).command
+  assert.equal(intended.appId,'notepad')
+  assert.equal(intended.action,'inspect')
+  assert.equal(intended.target.label,'Cerrar ventana')
+  assert.equal(d.interpretHandsFree('Sierra',100001).clarify,undefined)
+})

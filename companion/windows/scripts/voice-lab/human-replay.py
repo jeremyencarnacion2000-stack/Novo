@@ -6,6 +6,7 @@ No candidate is promoted by a successful replay.
 """
 import argparse
 import json
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -29,9 +30,15 @@ console.log(JSON.stringify(rows.map(({text,context,wake,guarded})=>{
   // into a wake. A separate wake detector still needs live verification.
   if(wake&&!exactWake)return {kind:'defer',wake:false};
   const {command,quick,sequence,planGoal,prompt,listen,close}=d.interpretHandsFree(text,1001);
-  if(command)return {kind:command.action+':'+command.appId.toLowerCase()+
-    (command.target?.label==='Cerrar ventana'?':close-review':''),wake:exactWake};
-  if(quick)return {kind:'quick:'+quick.kind,wake:exactWake};
+  if(command){
+    if(command.afterOpen||command.projectName||command.projectQuery||command.scroll||
+      (command.target&&(command.target.kind!=='invoke'||command.target.label!=='Cerrar ventana')))
+      return {kind:'other',wake:exactWake};
+    return {kind:command.action+':'+command.appId.toLowerCase()+
+      (command.target?':close-review':''),wake:exactWake};
+  }
+  if(quick)return {kind:'quick:'+quick.kind+
+    (quick.kind==='focus'?':'+(quick.minutes??'default'):quick.kind==='media'?':'+quick.action:''),wake:exactWake};
   if(sequence||planGoal||prompt||listen||close)return {kind:'other',wake:exactWake};
   return {kind:'defer',wake:exactWake};
 })));
@@ -58,7 +65,45 @@ def cases_at(wav, manifest):
         yield row, waveform[a*16:b*16]
 
 
+# Local-only faster-whisper Base and Small models from Systran's CTranslate2 conversion.
+# Pin exact files used for the comparison, never fetch or load remote code.
+FW_BASE = {
+    'config.json': '56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a',
+    'model.bin': 'd01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9',
+    'tokenizer.json': 'fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab',
+    'vocabulary.txt': '34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913',
+}
+
+
+FW_SMALL = {
+    **FW_BASE,
+    'config.json': 'b55496ac7940a7ae47d2c01eab40edfd8701feec1229d9cce3b40014383fb828',
+    'model.bin': '3e305921506d8872816023e4c273e75d2419fb89b24da97b4fe7bce14170d671',
+}
+
+
+def faster_model(model, small=False, vocabulary=False):
+    for name, digest in (FW_SMALL if small else FW_BASE).items():
+        with (model / name).open('rb') as f:
+            if hashlib.file_digest(f, 'sha256').hexdigest() != digest:
+                raise ValueError('Unexpected faster-whisper resources')
+    from faster_whisper import WhisperModel
+    recognizer = WhisperModel(str(model), device='cpu', compute_type='int8',
+                              cpu_threads=2, local_files_only=True)
+    def decode(x):
+        # These are app names only, and the optional Novo hint disqualifies
+        # this result from proving an independent wake. No action prompts.
+        kwargs = dict(hotwords='Novo, Codex, Google Chrome, Bloc de notas.') if vocabulary else {}
+        segments, _ = recognizer.transcribe(np.pad(x, (2400, 8000)), language='es',
+            beam_size=1 if small else 3, temperature=0, condition_on_previous_text=False,
+            without_timestamps=True, vad_filter=False, **kwargs)
+        return ' '.join(segment.text for segment in segments).strip()
+    return decode
+
+
 def decoder(kind, model):
+    if kind in ('fw-base','fw-base-vocab','fw-small','fw-small-vocab'):
+        return faster_model(model, small=kind.startswith('fw-small'), vocabulary=kind.endswith('vocab'))
     if kind == 'ctc':
         from spanish_ctc import model_at
         recognizer = model_at(model)
@@ -138,7 +183,7 @@ def measure(decode, cases):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('engine',choices=['ctc','moonshine-tiny','moonshine-small','parakeet','vosk','vosk-guarded','vosk-speech-gaps'])
+    parser.add_argument('engine',choices=['ctc','moonshine-tiny','moonshine-small','parakeet','vosk','vosk-guarded','vosk-speech-gaps','fw-base','fw-base-vocab','fw-small','fw-small-vocab'])
     parser.add_argument('model',type=Path)
     parser.add_argument('wav',type=Path)
     parser.add_argument('manifest',type=Path)
@@ -147,4 +192,6 @@ if __name__=='__main__':
     start=time.perf_counter()
     decode=decoder(args.engine,args.model)
     load_ms=round(1000*(time.perf_counter()-start))
-    print(json.dumps(dict(engine=args.engine,loadMs=load_ms,**measure(decode,cases))))
+    print(json.dumps(dict(engine=args.engine,loadMs=load_ms,
+                          independentWake=False,wakeVocabularyBias=args.engine.startswith('fw-') and args.engine.endswith('vocab'),
+                          **measure(decode,cases))))

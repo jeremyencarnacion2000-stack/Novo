@@ -510,6 +510,14 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
       input.value=text;voiceDraft=Boolean(recognized&&text.trim());syncSend();
       // Use the same command parser, permissions and review UI as an explicit Send.
       if(auto && canSubmit(true)) void submit(true);
+      else if(auto && State.voiceSession && speechAccount && !controller.state.account?.revocationPending){
+        // A conversation has no Send button in its turn-taking contract.
+        // Keep the transcript visible in the exchange, without blocking
+        // the next wake or silently forwarding a command.
+        input.value='';voiceDraft=false;
+        localExchange={request:text,response:'No pude procesar esa petición. ¿Puedes decirla de otra forma?'};
+        draw();playback.readReply(true);
+      }
       else if(State.voiceSession)endSession();
     },
     preparing(){

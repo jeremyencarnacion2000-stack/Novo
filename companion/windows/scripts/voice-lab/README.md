@@ -251,3 +251,41 @@ mock. Do not enable a network destination or ship the experiment as-is.
 
 Run `node --test tests/hybrid-voice-lab.test.mjs`. No recording, API call,
 window control or charge occurs in these tests.
+
+## Faster Whisper CPU comparison and repeated conversation
+
+The private replay accepts `fw-base`, `fw-base-vocab`, `fw-small`, and
+`fw-small-vocab` with faster-whisper 1.2.1. The local CTranslate2 models
+from [Systran Base](https://huggingface.co/Systran/faster-whisper-base)
+and [Systran Small](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120)
+are pinned by all four model file digests in the replay source. No
+installer or desktop runtime loads them. The model stays loaded across
+cases, uses two CPU threads, a new transcription per clip, Spanish,
+INT8 and no preceding transcript. Base uses beam width three; Small
+uses greedy decoding. The vocabulary option contains Novo and three
+application names. This can improve recognition of names, but it can
+also bias a non-wake phrase into Novo. In particular, exact transcription
+of the word Novo with this option **cannot establish activation**.
+Use a separately validated native wake receipt, and keep both variants
+out of automatic dispatch until negative and independent live tests pass.
+
+Run the same isolated lab with `python scripts/voice-lab/dialogue-replay.py
+fw-small-vocab MODEL_DIRECTORY` for 20 positive and 40 rejection clips
+from two synthetic voices. It tests exact wake spelling, negation,
+competing wake words, previous-app close review, formal speech, and
+duration. The runner returns failure for any wrong/false route or less
+than 95% correct; latency excludes audio capture and execution. No real
+user waveform or transcription is included in the repository.
+
+The production wake worker now respects the configured Spanish/English
+language. It only loads the combined recognition grammar when the
+installed SAPI language matches the selected speech language, otherwise
+it uses standalone activation. The combined grammar allows up to
+1250 ms ambiguous silence to accommodate a pause after Novo; ordinary
+end silence is 650 ms. Standalone and stop-only timing is unchanged.
+This is a deliberate latency/continuation trade-off for human pauses.
+The Windows CI probes only synthetic WAVs and reports misses or absent
+recognizers as diagnostics. It does not test a microphone or prove
+repeated physical activation. The connected-desktop tests exercise
+two complete wake, reply, follow-up silence and re-arm cycles, plus
+manual dictation and a no-model conversation re-prompt.

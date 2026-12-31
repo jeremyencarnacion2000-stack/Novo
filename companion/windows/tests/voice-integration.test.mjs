@@ -167,3 +167,54 @@ test('hands-free corrections stay local without an app launch or a chat request'
   assert.equal(sent('desktop_app_open').length+sent('novo_chat_start').length+sent('codex_chat_send').length,0);
   assert.match(sent('voice_speak').at(-1).text,/No hice cambios/);
 });
+
+test('hands-free re-arms across complete reply, silence and new wake while preserving mic drafts',async t=>{
+  const waits=setup(t);
+  const view=buildPrompt(()=>{});t.after(()=>view.dispose());
+  const input=view.el.querySelector('.chat-input');input.value='';
+  await flush();
+  registerVoiceWake(()=>assert.fail('chat already open'));
+  await flush();
+  for(let round=0;round<2;round++){
+    const wake=waits.at(-1);
+    assert.equal(wake.args.stopOnly,false);
+    wake.resolve('phrase');await flush();
+    const first=last('voice_input_start');
+    emit('novo-voice-input',{requestId:first,state:'listening'});
+    emit('novo-voice-input',{requestId:first,state:'finished',text:'Abra Editor'});
+    await flush();
+    assert.equal(sent('desktop_app_open').length,round+1);
+    emit('novo-voice-input',{requestId:first,state:'finished',text:'Abre Editor'});
+    emit('novo-speech-state',{requestId:last('voice_speak'),state:'finished'});
+    await flush(420);
+    const follow=last('voice_input_start');
+    assert.notEqual(follow,first);
+    assert.equal(sent('voice_input_start').at(-1).wakeId,undefined);
+    emit('novo-voice-input',{requestId:follow,state:'error',code:'no_speech'});
+    await flush(520);
+    assert.equal(State.voiceSession,false);
+    assert.equal(State.voiceDraftBlocked,false);
+    assert.notEqual(waits.at(-1).args.requestId,wake.args.requestId);
+  }
+  view.el.querySelector('.novo-voice-button').fire('click');await flush();
+  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Abre Editor'});
+  await flush();
+  assert.equal(input.value,'Abre Editor');
+  assert.equal(sent('desktop_app_open').length,2);
+  assert.equal(sent('novo_chat_start').length,0);
+})
+
+test('an unrouteable hands-free utterance with no chat model does not permanently block wake',async t=>{
+  const waits=setup(t);
+  const view=buildPrompt(()=>{});t.after(()=>view.dispose());
+  const input=view.el.querySelector('.chat-input');input.value='';
+  await flush();
+  registerVoiceWake(()=>assert.fail('chat already open'));await flush();
+  waits.at(-1).resolve(true);await flush();
+  emit('novo-voice-input',{requestId:last('voice_input_start'),state:'finished',text:'Una pregunta que requiere un modelo'});
+  await flush();
+  assert.equal(input.value,'');
+  assert.equal(State.voiceDraftBlocked,false);
+  assert.equal(sent('novo_chat_start').length,0);
+  assert.match(sent('voice_speak').at(-1).text,/No pude procesar/);
+})

@@ -334,6 +334,11 @@ pub async fn voice_check(app: tauri::AppHandle) -> Result<serde_json::Value, Str
             let available = native::available_memory();
             let memory = memory_ready(available);
             let mut activation = "unavailable";
+            let language = {
+                let shared = app.state::<crate::Shared>();
+                let settings = shared.settings.lock().unwrap_or_else(|e| e.into_inner());
+                crate::voice_wake::preferred_language(settings.voice_input_language.code(), &settings.language)
+            };
             if let (Some(windir), Ok(script)) = (
                 std::env::var_os("WINDIR"),
                 app.path()
@@ -350,7 +355,7 @@ pub async fn voice_check(app: tauri::AppHandle) -> Result<serde_json::Value, Str
                 ]
                 .into_iter()
                 .map(String::from)
-                .chain([script.to_string_lossy().into_owned(), "-CheckOnly".into()])
+                .chain([script.to_string_lossy().into_owned(), "-CheckOnly".into(), "-Language".into(), language.into()])
                 .collect::<Vec<_>>();
                 if let Ok(result) = crate::project_work::process::capture(&exe, &args, None, 12, 32)
                 {

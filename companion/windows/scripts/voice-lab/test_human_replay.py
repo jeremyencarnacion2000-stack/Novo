@@ -28,5 +28,14 @@ class HumanReplayTests(unittest.TestCase):
         result=replay.measure(lambda _: 'Novo ciérralo',[(row,np.zeros(3200,dtype=np.float32))])
         self.assertEqual(result['falseRoutes'],0)
 
+    def test_full_action_and_duration_must_match(self):
+        texts=iter(['Novo pon un temporizador de diez minutos',
+                    'Novo pausa la música', 'Novo abre el bloc de notas y minimízalo'])
+        cases=[(dict(expect=label),np.zeros(3200,dtype=np.float32)) for label in
+               ('quick:focus:5','quick:media:play','open:notepad')]
+        result=replay.measure(lambda _:next(texts),cases)
+        self.assertEqual(result['matched'],0)
+        self.assertEqual(result['wrong'],3)
+
 if __name__=='__main__':
     unittest.main()

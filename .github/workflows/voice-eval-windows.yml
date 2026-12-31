@@ -34,3 +34,5 @@ jobs:
         run: node --import ./tests/setup.mjs --test tests/voice-lab.test.mjs tests/dialogue.test.mjs tests/focus-clock.test.mjs tests/voice-resources.test.mjs tests/voice-integration.test.mjs tests/hybrid-voice-lab.test.mjs
       - name: Measure first pass on synthetic Spanish commands
         run: node --import ./tests/setup.mjs scripts/voice-lab/windows-smoke.mjs
+      - name: Probe local activation with synthetic waveforms only
+        run: node scripts/voice-lab/windows-wake-smoke.mjs

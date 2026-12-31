@@ -4,6 +4,25 @@ use std::sync::{
     Arc, Mutex,
 };
 
+#[cfg(any(windows, test))]
+pub(crate) fn preferred_language(selected: &str, ui: &str) -> &'static str {
+    match selected {
+        "es" => "es",
+        "en" => "en",
+        _ if ui.split('-').next() == Some("es") => "es",
+        _ => "en",
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn wake_language_respects_explicit_choice_and_ui() {
+    assert_eq!(preferred_language("auto", "es-DO"), "es");
+    assert_eq!(preferred_language("auto", "en-US"), "en");
+    assert_eq!(preferred_language("es", "en-US"), "es");
+    assert_eq!(preferred_language("en", "es-DO"), "en");
+}
+
 #[cfg(windows)]
 static ACTIVE: Mutex<Option<(String, Arc<AtomicBool>)>> = Mutex::new(None);
 
@@ -67,9 +86,14 @@ pub async fn voice_wake_wait(
     #[cfg(windows)]
     {
         use tauri::{path::BaseDirectory, Manager};
+        let language = {
+            let settings = shared.settings.lock().unwrap_or_else(|e| e.into_inner());
+            preferred_language(settings.voice_input_language.code(), &settings.language)
+        };
         let allowed = || {
             let settings = shared.settings.lock().unwrap_or_else(|e| e.into_inner());
-            settings.voice_wake_enabled
+            preferred_language(settings.voice_input_language.code(), &settings.language) == language
+                && settings.voice_wake_enabled
                 && (settings.chat_provider != "codex" || settings.voice_codex_enabled)
                 && settings.voice_input_mode == crate::settings::VoiceInputMode::Local
         };
@@ -115,7 +139,11 @@ pub async fn voice_wake_wait(
             ]
             .into_iter()
             .map(String::from)
-            .chain([script.to_string_lossy().into_owned()])
+            .chain([
+                script.to_string_lossy().into_owned(),
+                "-Language".into(),
+                language.into(),
+            ])
             .chain(stop_only.then(|| "-StopOnly".to_string()))
             .chain(combined.then(|| "-WithPhrase".to_string()))
             .collect::<Vec<_>>();
