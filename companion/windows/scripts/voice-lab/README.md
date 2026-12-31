@@ -133,7 +133,31 @@ block promotion. The parallel measurement includes all outstanding work
 and is not the sum of worker times. The engine never dispatches commands.
 
 The Windows validation job also runs the pinned Whisper executable against
-five synthetic waveforms with the Spanish desktop vocabulary. It checks the
+five synthetic waveforms on Base with and without the desktop vocabulary
+and on Small with that vocabulary. It logs these synthetic results and checks the
 first pass before confidence filtering or retry, without microphone capture,
 conditioning, real wake detection or execution. The job tests that the engine
 runs. A successful job does not imply that every intent matched.
+
+## Offline Spanish FastConformer comparison
+
+This candidate stays outside the app and installer. It reads only local WAV
+fixtures. Use Python 3.12, NumPy and sherpa-onnx 2.0.4 in an isolated offline
+environment. Supply model.int8.onnx and tokens.txt from the
+[pinned Spanish CTC conversion](https://huggingface.co/krut42/voice-fastconformer-es-ctc-int8/tree/d7694ab533e189621361a30deb701f189abc7568).
+NVIDIA's Spanish FastConformer is licensed under CC BY 4.0. OpenVoiceOS
+exported the model and the Slyshno project quantized the graph to INT8.
+The runner verifies both files before loading. No weights are redistributed.
+
+Group consented PCM16 mono 16 kHz clips under time, date, brief, tomorrow,
+play and reject directories outside the repository. Include at least one
+request and one control. From companion/windows run
+`python scripts/voice-lab/spanish_ctc.py MODEL_DIRECTORY FIXTURE_DIRECTORY`.
+The comparison adds a deterministic simulated fan to each recording in
+memory, retains no transcripts, and never calls the desktop executor.
+A request counts as matched only when the hands-free parser returns its
+reference intent. A clarification counts as a miss for requests and as
+abstention for controls. A reported false route includes plans and commands,
+even if Windows would later reject the target. Latency excludes loading,
+capture, parsing, speech synthesis and execution. There is no wake detector
+in this comparison. Use a separate unseen set to evaluate generalization.

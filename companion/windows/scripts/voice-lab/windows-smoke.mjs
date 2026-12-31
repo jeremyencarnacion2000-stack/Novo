@@ -24,29 +24,35 @@ function wav(pcm){
 }
 
 const dir=mkdtempSync(join(tmpdir(),'novo-asr-'));
-let matched=0, readable=0;
-try{
+function run(label,model,hint){
+  let matched=0, readable=0;
   for(const [i,goal] of expected.entries()){
-    const input=join(dir,i+'.wav'),out=join(dir,String(i));
+    const input=join(dir,i+'.wav'),out=join(dir,label+'-'+i);
     writeFileSync(input,wav(readFileSync('.tmp/voice-download/command-'+i+'.pcm')));
     const start=performance.now();
     execFileSync(join(assets,'whisper-cli.exe'),[
       '--no-gpu','--threads',String(Math.min(4,availableParallelism())),'--processors','1',
       '--language','es','--vad','--vad-speech-pad-ms','180','--vad-min-silence-duration-ms','500',
       '--vad-min-speech-duration-ms','160','--output-json-full','--temperature','0','--temperature-inc','0',
-      '--logprob-thold','-0.65','--no-speech-thold','0.6','--model',join(assets,'ggml-base-q5_1.bin'),
-      '--vad-model',join(assets,'ggml-silero-v6.2.0.bin'),'--prompt',prompt,'--file',input,'--output-file',out
+      '--logprob-thold','-0.65','--no-speech-thold','0.6','--model',model,
+      '--vad-model',join(assets,'ggml-silero-v6.2.0.bin'),...(hint?['--prompt',prompt]:[]),'--file',input,'--output-file',out
     ],{cwd:dir,timeout:45000,windowsHide:true,stdio:'ignore'});
     const ms=Math.round(performance.now()-start);
     const {transcription}=JSON.parse(readFileSync(out+'.json','utf8'));
     const text=transcription.map(s=>s.text.trim()).join(' ').trim();
     if(text)readable++;
     const {command,quick}=new Dialogue().interpretHandsFree(text);
-    const id=command?command.action+'-'+command.appId.toLowerCase():quick?.kind+(quick?.minutes??'');
+    const id=command?command.action+'-'+command.appId.toLowerCase():quick?quick.kind+(quick.minutes??''):'';
     const ok=(/^novo[ ,]/i.test(text)?'novo/':'')+id===goal;
     if(ok)matched++;
-    console.log('VOICE_ASR',i,'ms',ms,'matched',ok);
+    console.log('VOICE_ASR',label,i,'ms',ms,'matched',ok,'synthetic',JSON.stringify(text.slice(0,100)));
   }
-  console.log('VOICE_ASR first pass',matched,'of',expected.length);
+  console.log('VOICE_ASR first pass',label,matched,'of',expected.length);
   if(!readable)throw Error('Decoder produced no speech across all fixtures');
+}
+try{
+  const base=join(assets,'ggml-base-q5_1.bin');
+  run('base',base,true);
+  run('unprompted',base,false);
+  run('small',resolve('.tmp/voice-download/ggml-small-q5_1.bin'),true);
 }finally{rmSync(dir,{recursive:true,force:true})}
