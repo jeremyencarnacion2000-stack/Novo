@@ -22,7 +22,7 @@ import {Dialogue} from './src/core/dialogue.ts';
 import {agrees} from './scripts/voice-lab/agreement.mjs';
 const rows=JSON.parse(readFileSync(0,'utf8'));
 console.log(JSON.stringify(rows.map(({text,context,wake,guarded})=>{
-  const exactWake=/^\s*novo(?=[\s,.:!?])/iu.test(text);
+  const exactWake=/^[\s¿¡]*novo(?=[\s,.:!?¿¡])/iu.test(text);
   if(guarded&&(!guarded.confident||!guarded.aligned||!agrees(guarded,true)))return {kind:'defer',wake:exactWake};
   const d=new Dialogue();
   if(context)d.remember({kind:'app',id:context},1000);
@@ -157,6 +157,21 @@ def decoder(kind, model):
     raise ValueError('Unknown engine')
 
 
+def fan_variant(x, snr_db, index):
+    # Reference the 90th percentile of 20 ms RMS. This defines the relative
+    # noise level consistently even for a quiet microphone. It is not a
+    # measurement of the original recording's SNR.
+    frames=x[:len(x)//320*320].reshape(-1,320)
+    if not len(frames):
+        raise ValueError('Noise test needs at least 20 ms of audio')
+    reference=np.quantile(np.sqrt(np.mean(frames**2,axis=1)),.9)
+    t=np.arange(len(x))/16000
+    rng=np.random.default_rng(30+index)
+    noise=np.sin(2*np.pi*110*t)+.3*np.sin(2*np.pi*220*t)+.15*rng.normal(size=len(x))
+    scale=reference/(10**(snr_db/20)*np.sqrt(np.mean(noise**2)))
+    return np.clip(x+noise*scale,-1,1).astype('float32')
+
+
 def measure(decode, cases):
     rows=[]; times=[]
     for row, waveform in cases:
@@ -187,11 +202,14 @@ if __name__=='__main__':
     parser.add_argument('model',type=Path)
     parser.add_argument('wav',type=Path)
     parser.add_argument('manifest',type=Path)
+    parser.add_argument('--fan-snr',type=int,choices=[5,15],help='Add a reproducible fan-like signal over local audio in memory')
     args=parser.parse_args()
     cases=list(cases_at(args.wav,args.manifest))
+    if args.fan_snr is not None:
+        cases=[(row,fan_variant(x,args.fan_snr,i)) for i,(row,x) in enumerate(cases)]
     start=time.perf_counter()
     decode=decoder(args.engine,args.model)
     load_ms=round(1000*(time.perf_counter()-start))
     print(json.dumps(dict(engine=args.engine,loadMs=load_ms,
-                          independentWake=False,wakeVocabularyBias=args.engine.startswith('fw-') and args.engine.endswith('vocab'),
+                          independentWake=False,fanSnr=args.fan_snr,wakeVocabularyBias=args.engine.startswith('fw-') and args.engine.endswith('vocab'),
                           **measure(decode,cases))))

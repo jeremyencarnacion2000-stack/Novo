@@ -222,7 +222,7 @@ Do not optimize thresholds solely against a single speaker's test clip.
 
 `hybrid-voice.mjs` is a test-only consent/capture boundary. It has no
 network destination, credentials, recorder, settings access or executor.
-The seven mock tests cover off-by-default consent, exact native wake
+The mock tests cover off-by-default consent, exact native wake
 receipt, a single bounded command clip, stale or mismatched sessions,
 cancellation/revocation races, invalid responses and a never-settling
 provider. A positive result is a non-executable transcription candidate.
@@ -289,3 +289,42 @@ recognizers as diagnostics. It does not test a microphone or prove
 repeated physical activation. The connected-desktop tests exercise
 two complete wake, reply, follow-up silence and re-arm cycles, plus
 manual dictation and a no-model conversation re-prompt.
+
+### Evaluation results (private consented recording)
+
+The recorded four Spanish requests were user-confirmed: two app launches,
+a third app launch, and a contextual close review. Only aggregate results
+are recorded here; no original audio, excerpts, transcripts, or reference
+timestamps are included. Linux CPU inference only, warm model, two threads.
+
+| Candidate / condition | Correct intents | Decoder p50 / p95 |
+| --- | ---: | ---: |
+| Faster Whisper Base, no vocabulary | 0 / 4 | Not reported |
+| Faster Whisper Base, names | 3 / 4 | 928 / 996 ms |
+| Faster Whisper Small, names | 4 / 4 | 2319 / 3149 ms |
+| Faster Whisper Small, names, simulated fan +15 dB | 4 / 4 | 2774 / 3117 ms |
+| Faster Whisper Small, names, simulated fan +5 dB | 2 / 4 | 2555 / 2831 ms |
+
+Append `--fan-snr 15` or `--fan-snr 5` to the private human replay
+command to reproduce the deterministic interference in memory. These
+levels refer to the 90th percentile of 20 ms frame RMS, not measured
+original SNR. Timings vary with CPU load; they exclude endpointing,
+execution and TTS. The original recording contains the wake and command;
+the hinted wake must not be treated as independently detected. In another
+diagnostic, approximate post-wake-only slices with the Novo hint removed
+matched only 2/4. This is not a continuous-capture benchmark.
+
+The Small vocabulary configuration transferred poorly to the 60 synthetic
+dialogue cases: 1/20 correct requests, 18 deferred, one incorrect route,
+4/40 false routes (all evaluation-only, never executed). The Windows CI
+synthetic first-pass diagnostics measured Base 0/5, unprompted Base 0/5
+and Small 2/5. The Windows wake probe identified a Spanish request
+falling back to standalone wake on an available English recognizer, and
+matched 0/3 synthetic activation probes. CI success confirms runnable
+code, not accuracy. **Neither model nor wake is cleared for release.**
+
+The hybrid mock now retains wake receipt IDs only until their fixed
+validity window expires, rejects nonmonotonic/invalid clocks before sending,
+and preserves the active request when a duplicate or malformed receipt
+arrives. Tests include 1100 successive re-arms and cancellation failures.
+This is transport-state validation only, not measured acoustic activation.

@@ -79,3 +79,50 @@ test('cancellation returns even if the mock provider never settles',async()=>{
   assert.deepEqual(await pending,{kind:'blocked'});
   assert.equal(s.calls[0].pcm.every(n=>n===0),true);
 });
+
+test('duplicate wake receipt leaves a valid sending turn intact',async()=>{
+  let finish;
+  const s=setup(()=>new Promise(r=>{finish=r;}));
+  assert.equal(s.h.begin(s.receipt),true);s.setNow(1800);
+  const pending=s.h.submit(s.clip);
+  assert.equal(s.h.begin(s.receipt),false);
+  assert.equal(s.h.begin({...s.receipt,id:'wake_0002',keyword:'nuevo'}),false);
+  assert.equal(s.calls[0].signal.aborted,false);
+  finish({text:'Abre el bloc de notas'});
+  assert.equal((await pending).kind,'candidate');
+});
+
+test('long-running prototype re-arms beyond 1024 expired receipts and blocks replays',()=>{
+  const s=setup()
+  assert.equal(s.h.begin(s.receipt),true)
+  for(let i=0;i<1100;i++){
+    const now=3000+i*2000
+    s.setNow(now)
+    assert.equal(s.h.begin({...s.receipt,id:'wake_'+String(i+2).padStart(5,'0'),detectedAt:now}),true)
+  }
+  assert.equal(s.h.begin(s.receipt),false)
+  s.h.dispose()
+})
+
+test('clock regression invalidates pending playback-independent request',async()=>{
+  const s=setup(()=>new Promise(()=>{}))
+  assert.equal(s.h.begin(s.receipt),true);s.setNow(1800);
+  const pending=s.h.submit(s.clip)
+  s.setNow(900)
+  assert.equal(s.h.begin({...s.receipt,id:'wake_0002',detectedAt:900}),false)
+  assert.deepEqual(await pending,{kind:'blocked'})
+  assert.equal(s.calls[0].signal.aborted,true)
+})
+
+test('clock failure at the final dispatch boundary never invokes the provider',async()=>{
+  for(const failed of [900,NaN,new Error('clock unavailable')]){
+    const {receipt,clip}=setup();
+    const times=[1000,1800,failed];let calls=0;
+    const h=new HybridVoiceLab({consent:()=>({enabled:true,revision:'consent_001'}),
+      clock:()=>{const value=times.shift();if(value instanceof Error)throw value;return value;},
+      provider:async()=>{calls++;return {text:'Abre Chrome'};}});
+    assert.equal(h.begin(receipt),true);
+    assert.deepEqual(await h.submit(clip),{kind:'blocked'});
+    assert.equal(calls,0);
+  }
+});

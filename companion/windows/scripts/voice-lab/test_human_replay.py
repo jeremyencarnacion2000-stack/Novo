@@ -37,5 +37,15 @@ class HumanReplayTests(unittest.TestCase):
         self.assertEqual(result['matched'],0)
         self.assertEqual(result['wrong'],3)
 
+    def test_noise_variant_preserves_length_and_is_deterministic(self):
+        x=(.04*np.sin(np.arange(16000)*.12)).astype(np.float32)
+        a=replay.fan_variant(x,15,0)
+        b=replay.fan_variant(x,15,0)
+        c=replay.fan_variant(x,5,0)
+        np.testing.assert_array_equal(a,b)
+        self.assertEqual(a.shape,x.shape)
+        self.assertGreater(np.linalg.norm(c-x),np.linalg.norm(a-x))
+        self.assertLessEqual(np.max(np.abs(c)),1)
+
 if __name__=='__main__':
     unittest.main()
