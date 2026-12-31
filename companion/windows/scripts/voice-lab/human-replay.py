@@ -1,0 +1,150 @@
+"""Offline private human-command replay. No microphone, executor or network.
+
+Supply a local WAV and manifest outside the repository. Only aggregate metrics
+are emitted. This compares transcript-to-intent routing, not actual execution.
+No candidate is promoted by a successful replay.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+import wave
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+ROUTER = r"""
+import {readFileSync} from 'node:fs';
+import {Dialogue} from './src/core/dialogue.ts';
+import {agrees} from './scripts/voice-lab/agreement.mjs';
+const rows=JSON.parse(readFileSync(0,'utf8'));
+console.log(JSON.stringify(rows.map(({text,context,wake,guarded})=>{
+  const exactWake=/^\s*novo(?=[\s,.:!?])/iu.test(text);
+  if(guarded&&(!guarded.confident||!guarded.aligned||!agrees(guarded,true)))return {kind:'defer',wake:exactWake};
+  const d=new Dialogue();
+  if(context)d.remember({kind:'app',id:context},1000);
+  // Do not convert 'nuevo', 'nobo', background prefixes or missing wakes
+  // into a wake. A separate wake detector still needs live verification.
+  if(wake&&!exactWake)return {kind:'defer',wake:false};
+  const {command,quick,sequence,planGoal,prompt,listen,close}=d.interpretHandsFree(text,1001);
+  if(command)return {kind:command.action+':'+command.appId.toLowerCase()+
+    (command.target?.label==='Cerrar ventana'?':close-review':''),wake:exactWake};
+  if(quick)return {kind:'quick:'+quick.kind,wake:exactWake};
+  if(sequence||planGoal||prompt||listen||close)return {kind:'other',wake:exactWake};
+  return {kind:'defer',wake:exactWake};
+})));
+"""
+
+
+def cases_at(wav, manifest):
+    with wave.open(str(wav), 'rb') as w:
+        if w.getparams()[:3] != (1, 2, 16000):
+            raise ValueError('Expected PCM16 mono WAV at 16 kHz')
+        waveform = np.frombuffer(w.readframes(w.getnframes()), '<i2').astype(np.float32)/32768
+    items = json.loads(manifest.read_text(encoding='utf8'))
+    if not isinstance(items, list) or not 1 <= len(items) <= 1000:
+        raise ValueError('Expected 1–1000 independent cases')
+    for row in items:
+        a, b = (row[k] for k in ('start_ms', 'end_ms'))
+        if not (isinstance(a, int) and isinstance(b, int) and
+                0 <= a < b <= len(waveform)*1000/16000 and b-a <= 20000):
+            raise ValueError('Invalid time range')
+        if not isinstance(row.get('expect'), str) or not isinstance(row.get('wake', True), bool):
+            raise ValueError('Expected an intent label and optional wake flag')
+        if row.get('context') is not None and not re.fullmatch(r'[a-z0-9_-]{1,80}', row['context']):
+            raise ValueError('Context must be a known verified app ID')
+        yield row, waveform[a*16:b*16]
+
+
+def decoder(kind, model):
+    if kind == 'ctc':
+        from spanish_ctc import model_at
+        recognizer = model_at(model)
+        def decode(x):
+            stream=recognizer.create_stream()
+            stream.accept_waveform(16000,x)
+            recognizer.decode_stream(stream)
+            return stream.result.text
+        return decode
+    if kind in ('moonshine-tiny','moonshine-small'):
+        from moonshine_voice import ModelArch, Transcriber
+        arch=ModelArch.TINY_STREAMING if kind.endswith('tiny') else ModelArch.SMALL_STREAMING
+        recognizer=Transcriber(model,arch)
+        def decode(x):
+            return ' '.join(line.text for line in recognizer.transcribe_without_streaming(x.tolist(),16000).lines)
+        return decode
+    if kind == 'parakeet':
+        import sherpa_onnx
+        recognizer=sherpa_onnx.OfflineRecognizer.from_transducer(
+            encoder=str(model/'encoder.int8.onnx'), decoder=str(model/'decoder.int8.onnx'),
+            joiner=str(model/'joiner.int8.onnx'), tokens=str(model/'tokens.txt'),
+            model_type='nemo_transducer', num_threads=2)
+        def decode(x):
+            stream=recognizer.create_stream()
+            stream.accept_waveform(16000,x)
+            recognizer.decode_stream(stream)
+            return stream.result.text
+        return decode
+    if kind in ('vosk-guarded','vosk-speech-gaps'):
+        from concurrent.futures import ThreadPoolExecutor
+        from engine import CommandLab
+        recognizer=CommandLab(model,guarded=True,speech_only_alignment=(kind=='vosk-speech-gaps'))
+        pool=ThreadPoolExecutor(max_workers=2)
+        def decode(x):
+            return recognizer.overlap(x,pool)
+        return decode
+    if kind == 'vosk':
+        import vosk
+        vosk.SetLogLevel(-1)
+        recognizer=vosk.Model(str(model))
+        def decode(x):
+            d=vosk.KaldiRecognizer(recognizer,16000)
+            samples=(np.clip(x,-1,1)*32767).astype('<i2').tobytes()
+            parts=[]
+            for i in range(0,len(samples),3200):
+                if d.AcceptWaveform(samples[i:i+3200]):
+                    parts.append(json.loads(d.Result())['text'])
+            parts.append(json.loads(d.FinalResult())['text'])
+            return ' '.join(parts).strip()
+        return decode
+    raise ValueError('Unknown engine')
+
+
+def measure(decode, cases):
+    rows=[]; times=[]
+    for row, waveform in cases:
+        started=time.perf_counter()
+        text=decode(waveform)
+        times.append((time.perf_counter()-started)*1000)
+        guarded=text if isinstance(text,dict) else None
+        rows.append(dict(text=guarded['text'] if guarded else text,guarded=guarded,context=row.get('context'),wake=row.get('wake',True)))
+    result=subprocess.run(['node','--import','./tests/setup.mjs','--input-type=module','-e',ROUTER],
+        cwd=ROOT, input=json.dumps(rows).encode(),capture_output=True,check=True)
+    values=json.loads(result.stdout)
+    expected=[row['expect'] for row,_ in cases]
+    pairs=list(zip(expected,values,strict=True))
+    return dict(requests=sum(e!='defer' for e,_ in pairs),
+        matched=sum(e!='defer' and e==r['kind'] for e,r in pairs),
+        deferred=sum(e!='defer' and r['kind']=='defer' for e,r in pairs),
+        wrong=sum(e!='defer' and r['kind'] not in ('defer',e) for e,r in pairs),
+        controls=sum(e=='defer' for e,_ in pairs),
+        falseRoutes=sum(e=='defer' and r['kind']!='defer' for e,r in pairs),
+        wakeRequired=sum(row['expect']!='defer' and row.get('wake',True) for row,_ in cases),
+        exactWake=sum(row['expect']!='defer' and row.get('wake',True) and result['wake'] for (row,_),result in zip(cases,values,strict=True)),
+        p50Ms=round(np.percentile(times,50)),p95Ms=round(np.percentile(times,95)))
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('engine',choices=['ctc','moonshine-tiny','moonshine-small','parakeet','vosk','vosk-guarded','vosk-speech-gaps'])
+    parser.add_argument('model',type=Path)
+    parser.add_argument('wav',type=Path)
+    parser.add_argument('manifest',type=Path)
+    args=parser.parse_args()
+    cases=list(cases_at(args.wav,args.manifest))
+    start=time.perf_counter()
+    decode=decoder(args.engine,args.model)
+    load_ms=round(1000*(time.perf_counter()-start))
+    print(json.dumps(dict(engine=args.engine,loadMs=load_ms,**measure(decode,cases))))

@@ -31,6 +31,34 @@ def coverage(samples, words):
     return bool(max(start, tail, *gaps) <= 120)
 
 
+
+def speech_coverage(samples, words):
+    """Candidate only: permit actual quiet pauses, never omitted voiced audio.
+
+    No effect on the existing guard unless explicitly requested by an offline
+    replay. Count high-pass active frames outside the timestamped words,
+    including the interior of a pause. Reject non-finite and invalid bounds.
+    """
+    if not words or len(samples) < 321 or not np.all(np.isfinite(samples)):
+        return False
+    delta = np.diff(samples.astype(float))
+    levels = np.sqrt(np.mean(delta[:len(delta)//320*320].reshape(-1, 320)**2, axis=1))
+    low, high = np.quantile(levels, [.10, .95])
+    active = levels > max(.00065, 3*low, .025*high)
+    if not active.any():
+        return False
+    centers = np.arange(len(levels))*.020+.010
+    covered = np.zeros(len(levels), dtype=bool)
+    previous = 0.
+    for word in words:
+        start, end = word['start'], word['end']
+        if not (np.isfinite(start) and np.isfinite(end) and previous <= start < end <= len(samples)/16000+.040):
+            return False
+        covered |= (centers >= start-.030) & (centers <= end+.030)
+        previous = end
+    return bool(np.count_nonzero(active & ~covered)*20 <= 120 and (active & covered).any())
+
+
 def confident_words(text, words, corroboration=False):
     if not words or text.split() != [w['word'] for w in words]:
         return False
@@ -53,13 +81,14 @@ def verb_check(model, samples, wake_end):
 
 
 class CommandLab:
-    def __init__(self, path, contrast=False, guarded=False):
+    def __init__(self, path, contrast=False, guarded=False, speech_only_alignment=False):
         vosk.SetLogLevel(-1)
         self.model = vosk.Model(str(path))
         self.grammar = (HERE/'grammar.json').read_text(encoding='utf8')
         phrases = json.loads(self.grammar)
         self.variant = None
         self.guarded = guarded
+        self.speech_only_alignment = speech_only_alignment
         if contrast or guarded:
             extra = json.loads((HERE/'rivals.json').read_text(encoding='utf8'))
             if guarded:
@@ -98,7 +127,8 @@ class CommandLab:
             return dict(openText=text, openMs=round((end-started)*1000, 1),
                         openFinalMs=round((end-last)*1000, 1))
         confident = confident_words(text, words, corroboration)
-        aligned = confident and coverage(samples, words)
+        check = speech_coverage if self.speech_only_alignment else coverage
+        aligned = confident and check(samples, words)
         end = time.perf_counter()
         return dict(text=text, confident=confident, aligned=aligned,
                     weakConnector=confident and any(w['conf'] < .90 for w in words),

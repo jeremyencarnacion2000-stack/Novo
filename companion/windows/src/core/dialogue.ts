@@ -51,6 +51,12 @@ const references:[RegExp,DesktopWindowAction][]=[
 ]
 function desktop(text:string,id?:string):Intent{
   const s=plain(text)
+  // Closing is not minimizing and must never terminate a process. Use the
+  // existing observed-control review path, scoped to the last verified app.
+  // The spaced form is an ordinary Spanish ASR tokenization, not a wake alias.
+  if(/^(?:cierra ?(?:lo|la)|cierra esa ventana)$/.test(s))
+    return id?{command:{appId:id,action:'inspect',target:{kind:'invoke',label:'Cerrar ventana'}}}:
+      {clarify:'¿Qué ventana quieres cerrar? Dime la aplicación.'}
   for(const [pattern,action] of references)if(pattern.test(s))
     return id?{command:{appId:id,action}}:{clarify:'¿Qué aplicación quieres que cambie? Dime la acción y el nombre.'}
   const explicit=parseDesktopCommand(text)
@@ -118,9 +124,9 @@ export class Dialogue {
     const normalized=plain(body)
     // Keep an uncertain command out of both the executor and the remote planner.
     const conditional=/^(?:no|nunca|evita|sin|si|cuando)\b/.test(normalized)
-    const hasAction=/\b(?:abrir|abr[ea]s?|minimi[czs]\w*|maximi[czs]\w*|paus\w*|reanud\w*|pon(?:gas)?|encien[dt]\w*|apag\w*|activ\w*|desactiv\w*|borr\w*|envi\w*|puls\w*|elimin\w*)\b/.test(normalized)
+    const hasAction=/\b(?:abrir|abr[ea]s?|minimi[czs]\w*|maximi[czs]\w*|paus\w*|reanud\w*|pon(?:gas)?|encien[dt]\w*|apag\w*|activ\w*|desactiv\w*|borr\w*|envi\w*|puls\w*|elimin\w*|cierr\w*|cerr\w*)\b/.test(normalized)
     const correction=/\b(?:no|nunca|excepto|pero|solo si|mejor|espera|cancelalo)\b/.test(normalized)
-    const startsAction=/^(?:abre|abrir|maximi[sz]a|minimi[sz]a|restaura|enfoca|pausa|reanuda|pon|activa|desactiva|apaga|enciende)\b/.test(normalized)
+    const startsAction=/^(?:abre|abrir|maximi[sz]a|minimi[sz]a|restaura|enfoca|pausa|reanuda|pon|activa|desactiva|apaga|enciende|cierra)\b/.test(normalized)
     if((conditional&&hasAction)||(startsAction&&correction))
       return {clarify:'No hice cambios. ¿Qué quieres que haga?'}
     // A physical property isn't a window title. Do not turn appliance or

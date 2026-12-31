@@ -90,3 +90,17 @@ test('spoken device settings never resolve to a window or the previous app',()=>
   assert.deepEqual(d.interpretHandsFree('Cómo tengo que abrir el navegador'),{})
   assert.equal(d.interpretHandsFree('Minimiza el bloc de notas').command?.action,'minimize')
 })
+
+test('contextual close is a reviewed window control and never an ungrounded action',()=>{
+  const d=new Dialogue();
+  assert.ok(d.interpretHandsFree('Novo, ciérralo',1000).clarify);
+  d.remember({kind:'app',id:'notepad'},1001);
+  for(const phrase of ['Novo, ciérralo','Novo. Cierra lo','Ahora ciérrala','Cierra esa ventana'])
+    assert.deepEqual(d.interpretHandsFree(phrase,1002).command,
+      {appId:'notepad',action:'inspect',target:{kind:'invoke',label:'Cerrar ventana'}},phrase);
+  for(const phrase of ['Novo, no lo cierres','Novo, cierra lo, no','No cierres esa ventana','Cierra el documento sin guardar'])
+    assert.equal(d.interpretHandsFree(phrase,1002).command,undefined,phrase);
+  assert.ok(d.interpretHandsFree('Ciérralo',92000).clarify);
+  assert.deepEqual(d.interpretHandsFree('Novo, abre Codex').command,{appId:'Codex',action:'open'});
+  assert.deepEqual(d.interpretHandsFree('Novo, abre Chrome').command,{appId:'chrome',action:'open'});
+});

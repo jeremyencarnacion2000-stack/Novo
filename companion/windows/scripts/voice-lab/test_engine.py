@@ -2,7 +2,8 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
-from engine import CommandLab, confident_words
+from engine import CommandLab, confident_words, coverage, speech_coverage
+import numpy as np
 
 
 class GuardTests(unittest.TestCase):
@@ -19,6 +20,22 @@ class GuardTests(unittest.TestCase):
         self.assertFalse(check('pon cinco minutos', [1, .87, 1]))
         self.assertFalse(check('abre la calculadora', [1, 1]))
         self.assertFalse(check('abre la calculadora', [1, float('nan'), 1]))
+
+    def test_quiet_pause_candidate_preserves_voiced_omissions(self):
+        # Two recognized bursts separated by a real 400 ms pause.
+        samples = np.zeros(16000, dtype=np.float32)
+        t = np.arange(16000)/16000
+        wav = .04*np.sin(2*np.pi*900*t)
+        samples[1600:4800] = wav[1600:4800]
+        samples[11200:14400] = wav[11200:14400]
+        words = [dict(start=.1,end=.3),dict(start=.7,end=.9)]
+        self.assertFalse(coverage(samples,words))
+        self.assertTrue(speech_coverage(samples,words))
+        with_omission=samples.copy()
+        with_omission[5600:8800]=wav[5600:8800]
+        self.assertFalse(speech_coverage(with_omission,words))
+        self.assertFalse(speech_coverage(samples,[dict(start=.7,end=.9),dict(start=.1,end=.3)]))
+        self.assertFalse(speech_coverage(np.zeros(16000),words))
 
     @patch('engine.verb_check', side_effect=lambda model, samples, offset: str(offset))
     def test_speculative_prefix_does_not_replace_wake_or_authorize_a_disagreement(self, verb):

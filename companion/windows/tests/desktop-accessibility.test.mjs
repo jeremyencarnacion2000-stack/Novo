@@ -216,3 +216,14 @@ test('routine navigation executes once but a network switch requires a separate,
     assert.deepEqual(events,[['back','invoke'],['wifi','toggle']]);
   }finally{view.dispose();internals.invoke=original;}
 });
+
+test('a window-close control must be uniquely observed and never qualifies as routine',()=>{
+  const close={id:'close-control',label:'Close',role:'button',enabled:true,canInvoke:true};
+  const target={kind:'invoke',label:'Cerrar ventana'};
+  assert.deepEqual(resolveControl({controls:[close],truncated:false},target),close);
+  assert.equal(isRoutineControl(close,'invoke','Bloc de notas'),false);
+  assert.equal(resolveControl({controls:[close,{...close,id:'other',label:'Cerrar'}],truncated:false},target),null);
+  assert.equal(resolveControl({controls:[{...close,role:'menu item'}],truncated:false},target),null);
+  assert.equal(resolveControl({controls:[{...close,canInvoke:false}],truncated:false},target),null);
+  assert.equal(resolveControl({controls:[close],truncated:true},target),null);
+});

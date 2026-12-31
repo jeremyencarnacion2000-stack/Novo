@@ -73,7 +73,12 @@ const normalize=(text:string)=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,
 export function resolveControl(snapshot:DesktopElementSnapshot,target:ControlTarget):DesktopElementChoice|null{
   if(snapshot.truncated)return null;
   const key=(label:string)=>normalize(label).replace(/^wi[- ‑]?fi$/u,'wifi');
-  const matches=snapshot.controls.filter(item=>key(item.label)===key(target.label));
+  // A contextual close request selects only a unique, observed window-close
+  // button, never a similarly named menu option or arbitrary inferred target.
+  const closeWindow=target.kind==='invoke'&&key(target.label)==='cerrar ventana';
+  const matches=snapshot.controls.filter(item=>closeWindow
+    ? item.role==='button'&&/^(?:cerrar|cerrar ventana|close|close window)$/.test(key(item.label))
+    : key(item.label)===key(target.label));
   if(matches.length!==1||!matches[0].enabled)return null;
   const item=matches[0];
   if(target.kind==='point')return item;

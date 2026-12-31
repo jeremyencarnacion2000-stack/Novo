@@ -161,3 +161,59 @@ abstention for controls. A reported false route includes plans and commands,
 even if Windows would later reject the target. Latency excludes loading,
 capture, parsing, speech synthesis and execution. There is no wake detector
 in this comparison. Use a separate unseen set to evaluate generalization.
+
+## Private human-command replay (no dispatch)
+
+Use a consented, local PCM16 16 kHz mono WAV and an external JSON manifest
+of non-overlapping utterance windows. Keep both outside Git; do not upload
+human audio to CI or a speech provider. Each case records the expected
+intent, and may specify a verified previous app ID (only to test contextual
+routing). Example schema:
+
+```json
+[
+  {"start_ms":0,"end_ms":2500,"expect":"open:notepad"},
+  {"start_ms":3000,"end_ms":5500,"expect":"inspect:notepad:close-review","context":"notepad"},
+  {"start_ms":6000,"end_ms":8000,"expect":"defer"}
+]
+```
+
+The sample timestamps above are illustrative. The "defer" cases must cover
+negations, non-wake speech, competing app names, silence, media audio and
+"nuevo" versus "Novo". Default wake policy requires an exact leading Novo
+token; set `"wake": false` only for a separately validated active session.
+The reviewed close intent targets a unique observed Close button; it must
+not force-close a process, discard edits, dismiss a save prompt, or execute
+without the existing control review. The UI and native permission checks
+remain unchanged.
+
+```sh
+python scripts/voice-lab/human-replay.py vosk-guarded MODEL_DIR INPUT.wav MANIFEST.json
+python scripts/voice-lab/human-replay.py vosk-speech-gaps MODEL_DIR INPUT.wav MANIFEST.json
+python scripts/voice-lab/human-replay.py ctc MODEL_DIR INPUT.wav MANIFEST.json
+python scripts/voice-lab/human-replay.py moonshine-small MODEL_DIR INPUT.wav MANIFEST.json
+python scripts/voice-lab/test_human_replay.py
+python scripts/voice-lab/test_engine.py
+```
+
+The speech-gap candidate allows a quiet interword pause but still rejects
+more than 120 ms of uncovered active signal. It does not alter the default
+guard, lower word confidence, infer a wake from phonetics, or run any command.
+Repeat the full guarded negative suite before considering adoption.
+
+Third-party offline comparisons require separately verified model assets and
+licenses: `moonshine-voice==0.1.6` with the Spanish tiny/small streaming
+models `quantized_26_08_24` (upstream [model documentation](https://github.com/moonshine-ai/moonshine/blob/main/docs/models/available-models.md);
+the evaluated package emits an older non-commercial warning, so distribution
+licensing must be reverified), or `sherpa-onnx==2.0.4` with
+[NVIDIA Parakeet TDT v3 INT8](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-transducer/nemo-transducer-models.html).
+No models are added to the installer. Other than the guarded Vosk variants,
+the replay measures raw recognizer-to-parser routing only. A plausible
+transcript is not a validated wake detector, and a routed app name is not a
+verified installed app or an executed action. The tool emits counts and
+decoder latency, not recording content or transcripts.
+
+**Promotion remains blocked** until independent human command and rejection
+sets meet the earlier accuracy/latency gate and the real Windows capture,
+wake, action receipts and reply pipeline pass on representative hardware.
+Do not optimize thresholds solely against a single speaker's test clip.
