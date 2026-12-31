@@ -1,6 +1,6 @@
 # Spanish hands-free replay
 
-**Research only. Both candidates failed.** Nothing here is bundled, listens on a
+**Research only. No candidate has passed the full gate.** Nothing here is bundled, listens on a
 microphone or dispatches commands. The Windows app continues to use Whisper.
 Manual drafts bypass the new hands-free parser. Wi-Fi changes still use review.
 
@@ -61,7 +61,7 @@ python scripts/voice-lab/replay.py /path/to/assets --fleurs /path/to/fleurs
 python scripts/voice-lab/replay.py /path/to/assets --fleurs /path/to/fleurs --contrast
 ```
 
-The other 560 cases are synthetic. Three Kokoro voices at three speaking rates
+The initial set includes 560 synthetic cases. Three Kokoro voices at three speaking rates
 cover 80 phrases each and eSpeak es-419 adds 40. Each runs clean and with a
 deterministic simulated fan. This is a regression set used during development.
 It cannot establish accuracy for a particular speaker, accent or device.
@@ -71,3 +71,46 @@ zero wrong or false actions, warm command p95 at most 400 ms. Missing public
 controls or a failed gate return a nonzero status. No score promotes a build.
 Before shipping, use new human command recordings, repeated wake cycles and
 end-of-speech to verified-action timings on representative Windows hardware.
+
+## Guarded replay and desktop preparation
+
+Run the same command with `--guarded` instead of `--contrast`. This adds
+alternative objects, verbs and modifiers to the second decoder. For app
+launches an open-vocabulary decoder checks up to the first second of the
+command for the verb. A recognized wake prefix is skipped only for this
+extra veto. Both whole-utterance passes still check the prefix. The lab does
+not simulate SAPI or authorize wake from this result.
+
+The additional eSpeak es+f3 challenge contains 10 commands and 30 negatives,
+each clean and with the same simulated fan. It was introduced after designing
+the vocabulary. A replay using cached Kokoro PCM and regenerated eSpeak input
+produced the following counts. Repeated decoding can vary near a confidence
+threshold. Run the full suite on the same inputs when comparing revisions.
+
+| Group | Correct | Deferred | Wrong action | Negative clips | False actions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original command sets | 189 | 11 | 0 | 360 | 0 |
+| Additional synthetic voice | 4 | 16 | 0 | 60 | 0 |
+| FLEURS read speech | — | — | — | 32 | 0 |
+
+The earlier run with the additional voice evaluated first accepted 5/20 in
+that group. The two complete runs rejected all 452 negatives. Warm command
+processing in the second run measured 241 ms median and 556 ms p95 across 220
+synthetic commands. The new controls catch previous false launches at the cost
+of more misses, especially on eSpeak. Both the accuracy and latency gates
+still block promotion. Human command validation on Windows remains outstanding.
+
+The Windows change is separate. On a hands-free turn with fresh microphone
+capture, the verifier starts hashing the bundled models after waveInStart.
+Files stay open without write/delete sharing until decoding has finished.
+Executable and DLL hashes are checked after capture. The optional Small model
+keeps its own checks. A failed capture cancels and joins the verification job.
+Manual input, combined wake audio and failed thread creation use synchronous
+verification. No user audio or model state crosses turns.
+
+In a separate Linux release-mode harness with the pinned resources, five
+iterations compared synchronous verification against a simulated 1.2 s
+capture. Median verification on the critical path was 147 ms synchronous
+and 14 ms after overlap. This measures only remaining file verification.
+On Windows, compare `resourceValidationMs` with native total time.
+`modelPreflightMs` overlaps capture and must not be added to the total.

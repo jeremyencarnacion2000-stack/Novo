@@ -1,10 +1,8 @@
 use super::*;
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use serde::Serialize;
 use std::{
     collections::VecDeque,
     fs,
-    io::Read,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -224,65 +222,17 @@ pub(super) fn start(
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct ResourceLock {
-    files: Vec<Resource>,
-}
-#[derive(Deserialize)]
-struct Resource {
-    name: String,
-    size: u64,
-    sha256: String,
-}
-pub(super) fn resources(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let root = app
+fn resource_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app
         .path()
         .resource_dir()
         .map_err(|_| "speech_resources_missing")?
-        .join("voice");
-    let lock: ResourceLock =
-        serde_json::from_str(include_str!("../../../voice-resources.lock.json"))
-            .map_err(|_| "speech_resources_invalid")?;
-    if lock.files.is_empty() {
-        return Err("speech_resources_invalid".into());
-    }
-    for entry in fs::read_dir(&root).map_err(|_| "speech_resources_missing")? {
-        let entry = entry.map_err(|_| "speech_resources_invalid")?;
-        if !lock
-            .files
-            .iter()
-            .any(|p| p.name == entry.file_name().to_string_lossy())
-        {
-            return Err("speech_resources_invalid".into());
-        }
-    }
-    for file in lock.files {
-        let mut input =
-            fs::File::open(root.join(&file.name)).map_err(|_| "speech_resources_missing")?;
-        if input
-            .metadata()
-            .map_err(|_| "speech_resources_invalid")?
-            .len()
-            != file.size
-        {
-            return Err("speech_resources_invalid".into());
-        }
-        let mut hash = Sha256::new();
-        let mut buffer = [0u8; 65536];
-        loop {
-            let length = input
-                .read(&mut buffer)
-                .map_err(|_| "speech_resources_invalid")?;
-            if length == 0 {
-                break;
-            }
-            hash.update(&buffer[..length]);
-        }
-        if format!("{:x}", hash.finalize()) != file.sha256 {
-            return Err("speech_resources_invalid".into());
-        }
-    }
-    Ok(root)
+        .join("voice"))
+}
+pub(super) fn resources(app: &tauri::AppHandle) -> Result<(), String> {
+    assets::Preflight::default()
+        .complete(&resource_root(app)?, || false, &mut None)
+        .map(|_| ())
 }
 struct Files(PathBuf);
 impl Drop for Files {
@@ -434,6 +384,7 @@ fn run(
     };
     let started = Instant::now();
     let combined = clip.is_some();
+    let mut preflight = assets::Preflight::default();
     let samples = if let Some(clip) = clip {
         timings.audio_ms = Some((clip.len() / 16) as u64);
         timings.endpoint_reason = Some("wake_phrase");
@@ -442,7 +393,14 @@ fn run(
     } else {
         let captured = record(
             request,
-            || emit(app, request, "listening", None, None, None),
+            || {
+                emit(app, request, "listening", None, None, None);
+                if hands_free {
+                    if let Ok(root) = resource_root(app) {
+                        preflight.start(root, request.cancelled.clone());
+                    }
+                }
+            },
             timings,
         );
         if let (Some(prepare), Some(capture)) =
@@ -473,9 +431,14 @@ fn run(
     }
     emit(app, request, "processing", None, None, None);
     let started = Instant::now();
-    let resources = resources(app);
+    let resources = resource_root(app)?;
+    let validated = preflight.complete(
+        &resources,
+        || request.cancelled.load(Ordering::SeqCst),
+        &mut timings.model_preflight_ms,
+    );
     timings.resource_validation_ms = Some(started.elapsed().as_millis() as u64);
-    let resources = resources?;
+    let _pinned_models = validated?;
     if request.cancelled.load(Ordering::SeqCst) || !crate::voice::session_unlocked() {
         return Err("cancelled".into());
     }

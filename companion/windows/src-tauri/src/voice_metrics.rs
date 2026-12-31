@@ -6,6 +6,8 @@ pub struct PipelineTimings {
     pub model: Option<&'static str>,
     pub language: Option<&'static str>,
     pub retried: bool,
+    // Background model hashing overlaps capture. Never add it to total latency.
+    pub model_preflight_ms: Option<u64>,
     pub resource_validation_ms: Option<u64>,
     pub microphone_prepare_ms: Option<u64>,
     pub capture_wall_ms: Option<u64>,

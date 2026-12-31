@@ -55,16 +55,16 @@ def variants(data):
         yield name, expected, 'fan', (.4*y+.0171*fan).astype(np.float32)
 
 
-def latin_speech():
+def latin_speech(name='es419', language=b'es-419', rate=178):
     sys.path.insert(0, str(HERE.parents[1]/'tests/fixtures/speech'))
     from commands import synthesize as espeak
-    group = json.loads((HERE/'es419.json').read_text(encoding='utf8'))
+    group = json.loads((HERE/f'{name}.json').read_text(encoding='utf8'))
     phrases = group['positive']+group['reject']
     dll = ctypes.CDLL(espeakng_loader.get_library_path())
     root = Path(espeakng_loader.get_data_path()).parent
-    for i, pcm in enumerate(espeak(dll, root, phrases, b'es-419', 178)):
+    for i, pcm in enumerate(espeak(dll, root, phrases, language, rate)):
         expected = phrases[i] if i < len(group['positive']) else None
-        yield 'es419', expected, np.frombuffer(pcm, '<i2').astype(np.float32)/32768.
+        yield name, expected, np.frombuffer(pcm, '<i2').astype(np.float32)/32768.
 
 
 def public_speech(folder):
@@ -80,7 +80,10 @@ def score(model, cases):
     for group, expected, variant, samples in cases:
         result = model.replay(samples)
         rows.append(dict(group=group, expected=expected, variant=variant, **result))
-    return subprocess.run(['node', '--import', './tests/setup.mjs', 'scripts/voice-lab/score.mjs'],
+    command = ['node', '--import', './tests/setup.mjs', 'scripts/voice-lab/score.mjs']
+    if model.guarded:
+        command.append('--guarded')
+    return subprocess.run(command,
                           cwd=HERE.parents[1], input=json.dumps(rows).encode(), check=False).returncode
 
 
@@ -88,7 +91,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('assets', type=Path)
     parser.add_argument('--fleurs', type=Path)
-    parser.add_argument('--contrast', action='store_true', help='Use a second bounded vocabulary instead of free recognition')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--guarded', action='store_true', help='Test expanded alternatives and a separate launch verb check')
+    mode.add_argument('--contrast', action='store_true', help='Use a second bounded vocabulary instead of free recognition')
     args = parser.parse_args()
     for filename, digest in ASSETS.items():
         if hashlib.sha256((args.assets/filename).read_bytes()).hexdigest() != digest:
@@ -97,13 +102,15 @@ def main():
     # Release the synthesizer before timing the recognizer.
     cases = list(variants(synthesize(args.assets, groups)))
     cases.extend(variants(latin_speech()))
+    if args.guarded:
+        cases.extend(variants(latin_speech('transfer', b'es+f3', 155)))
     if args.fleurs:
         cases.extend(public_speech(args.fleurs))
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(args.assets/'vosk.zip') as z:
             z.extractall(tmp)
         start = time.perf_counter()
-        model = CommandLab(Path(tmp)/'vosk-model-small-es-0.42', args.contrast)
+        model = CommandLab(Path(tmp)/'vosk-model-small-es-0.42', args.contrast, args.guarded)
         print('Model load ms', round((time.perf_counter()-start)*1000), flush=True)
         return score(model, cases)
 

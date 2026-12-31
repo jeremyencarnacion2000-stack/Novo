@@ -293,6 +293,8 @@ fn recovery_is_bounded_and_does_not_amplify_silence() {
     assert!(recovered.iter().all(|v| v.unsigned_abs() <= 26000));
 }
 
+#[cfg(any(windows, test))]
+mod assets;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]

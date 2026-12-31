@@ -31,14 +31,17 @@ def coverage(samples, words):
 
 
 class CommandLab:
-    def __init__(self, path, contrast=False):
+    def __init__(self, path, contrast=False, guarded=False):
         vosk.SetLogLevel(-1)
         self.model = vosk.Model(str(path))
         self.grammar = (HERE/'grammar.json').read_text(encoding='utf8')
         phrases = json.loads(self.grammar)
         self.variant = None
-        if contrast:
+        self.guarded = guarded
+        if contrast or guarded:
             extra = json.loads((HERE/'rivals.json').read_text(encoding='utf8'))
+            if guarded:
+                extra.extend(json.loads((HERE/'competitors.json').read_text(encoding='utf8')))
             phrases = list(dict.fromkeys(phrases+extra))
             self.variant = json.dumps(phrases, ensure_ascii=False)
         for phrase in phrases:
@@ -72,6 +75,7 @@ class CommandLab:
         aligned = confident and coverage(samples, words)
         end = time.perf_counter()
         return dict(text=text, confident=confident, aligned=aligned,
+                    wakeEnd=words[0]['end'] if aligned and text.startswith('novo ') else 0,
                     ms=round((end-started)*1000, 1), finalMs=round((end-last)*1000, 1))
 
     def replay(self, samples):
@@ -82,4 +86,14 @@ class CommandLab:
                 'abre ', 'minimiza ', 'maximizar ', 'restaura ', 'enfoca ',
                 'pausa ', 'reanuda ', 'pon ', 'novo ')):
             result.update(self.decode(samples, False))
+        # An unrestricted prefix can veto a launch, never authorize one.
+        # Both full passes still include any wake, negation and trailing clause.
+        if self.guarded and result['aligned'] and result['text'].startswith(('abre ', 'novo abre ')):
+            started = time.perf_counter()
+            offset = max(0, int(16000*result['wakeEnd']))
+            prefix = samples[offset:offset+16000]
+            decoder = vosk.KaldiRecognizer(self.model, 16000)
+            decoder.AcceptWaveform((np.clip(prefix, -1, 1)*32767).astype('<i2').tobytes())
+            result['verb'] = json.loads(decoder.FinalResult())['text']
+            result['verbMs'] = round((time.perf_counter()-started)*1000, 1)
         return result
