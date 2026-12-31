@@ -435,7 +435,8 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
     const now=new Date()
     const allowed=()=>!dead&&valid()&&!State.paused
     if(!allowed())return 'Acción cancelada.'
-    if(cmd.kind==='time')return 'Son las '+time(now)+'.'
+    if(cmd.kind==='time')return (now.getHours()===1?'Es la ':'Son las ')+time(now)+'.'
+    if(cmd.kind==='date')return 'Hoy es '+now.toLocaleDateString('es-DO',{dateStyle:'full'})+'.'
     if(cmd.kind==='battery'||cmd.kind==='media'){
       const info=await Bridge.islandStatus()
       if(!allowed())return 'Acción cancelada.'

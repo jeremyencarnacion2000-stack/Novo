@@ -123,6 +123,10 @@ export class Dialogue {
     const startsAction=/^(?:abre|abrir|maximi[sz]a|minimi[sz]a|restaura|enfoca|pausa|reanuda|pon|activa|desactiva|apaga|enciende)\b/.test(normalized)
     if((conditional&&hasAction)||(startsAction&&correction))
       return {clarify:'No hice cambios. ¿Qué quieres que haga?'}
+    // A physical property isn't a window title. Do not turn appliance or
+    // display requests into window operations, even with an active app.
+    if(/^(?:minimi[sz]a|maximi[sz]a|restaura) (?:(?:el|la|los|las) )?(?:potencia|intensidad|luz|luces|iluminacion|brillo|volumen|temperatura|sonido|velocidad|consumo)\b/.test(normalized))
+      return {clarify:'¿Qué dispositivo o ajuste quieres cambiar?'}
     const app=normalized.match(/^(abre|abrir|maximiza|minimiza|maximisa|minimisa|restaura|enfoca) (?:el |la )?(block? de notas|calculadora|explorador de archivos|google chrome)$/)
     if(!app||(!app[1].endsWith('misa')&&!app[2].startsWith('block ')))return this.interpret(raw,now)
     const verb=app[1].replace(/misa$/,'miza')
@@ -149,6 +153,10 @@ export class Dialogue {
     }
     if(/^(?:eso es todo|gracias eso es todo|termina la conversacion|deja de escuchar|fin de la conversacion|hasta luego|silencio|para|cancela|cancelar|nada mas|listo,? gracias)$/.test(normalized))
       return {close:true}
+    if(/^como tengo /.test(normalized)){
+      const agenda=quickCommand(text)
+      return agenda?.kind==='brief'?{quick:agenda}:{}
+    }
     if(/^(?:no |nunca |evita |sin |si |cuando |como |que pasa si )/.test(normalized)&&!/^como (?:va|esta) /.test(normalized))return {}
     // Preserve explicit plan consent and never treat text inside a plan as a direct request.
     if(/^(?:planifica|planificar|plan|secuencia)[: ]/.test(normalized))return {}

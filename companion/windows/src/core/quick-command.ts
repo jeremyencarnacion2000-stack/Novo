@@ -1,6 +1,6 @@
 import type { Transport } from './agenda'
 
-export type QuickCommand = { kind:'time'|'battery'|'brief'|'tomorrow'|'next'|'pause'|'resume'|'remaining' }
+export type QuickCommand = { kind:'time'|'date'|'battery'|'brief'|'tomorrow'|'next'|'pause'|'resume'|'remaining' }
   | { kind:'media'; action:Transport }
   | { kind:'focus'; minutes?:number }
 export type QuickHandler = (command:QuickCommand,user:string,valid:()=>boolean)=>Promise<string>
@@ -10,7 +10,14 @@ export function quickCommand(text:string):QuickCommand|null{
   if(text.length>140||/[\r\n\0]/.test(text))return null
   const s=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
     .trim().replace(/^novo[,.:]?\s+/,'').replace(/^[¿¡]/,'').replace(/[.?!]+$/,'').replace(/,? por favor$/,'').replace(/\s+/g,' ').trim()
-  if(/^(que hora es|dime la hora)$/.test(s))return {kind:'time'}
+  // Accept spoken punctuation only inside a complete, local question.
+  // A city, an extra clause or a future date must not get the local answer.
+  const question=s.replace(/^(?:dime|decirme|decir|dame|muestrame|ensename|indicame|quiero saber)[, ]+/, '')
+    .replace(/^[¿¡]/,'').replace(/ +/g,' ').trim()
+  if(/^(?:que hora es(?: ahora)?|(?:cual es )?la hora(?: actual| de ahora)?)$/.test(question))return {kind:'time'}
+  if(/^(?:que (?:dia|fecha) es(?: hoy)?|(?:cual es )?la fecha(?: actual| (?:de )?hoy)?|en que fecha estamos|a que dia estamos)$/.test(question))return {kind:'date'}
+  if(/^(?:que tengo en mi agenda(?: para)?|como (?:esta|tengo) (?:mi|el) horario(?: de)?|(?:mi|la) agenda (?:de|para)) hoy$/.test(question))return {kind:'brief'}
+  if(/^(?:que tengo en mi agenda(?: para)?|(?:mi|la) agenda (?:de|para)) manana$/.test(question))return {kind:'tomorrow'}
   if(/^(cuanta bateria (queda|tengo|me queda)|nivel de bateria|como va la bateria)$/.test(s))return {kind:'battery'}
   if(/^(que tengo hoy|resumen de hoy|dame (el |mi )?resumen del dia|que tengo para hoy)$/.test(s))return {kind:'brief'}
   if(/^(que sigue en mi agenda|cual es mi (proxima|siguiente) tarea|que tengo despues)$/.test(s))return {kind:'next'}

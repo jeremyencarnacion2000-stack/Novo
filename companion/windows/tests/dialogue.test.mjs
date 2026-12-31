@@ -61,3 +61,32 @@ test('spoken negations, conditions and corrections stop before planning',()=>{
     assert.deepEqual(Object.keys(d.interpretHandsFree(s)),['clarify'],s);
   }
 });
+
+test('spoken clock and agenda queries require an unambiguous local scope',()=>{
+  const d=new Dialogue();
+  for(const [text,kind] of [
+    ['Novo, ¿me podrías decir qué día es hoy?', 'date'],
+    ['¿Puedes decirme qué hora es ahora?', 'time'],
+    ['Dime, ¿qué hora es?', 'time'],
+    ['Enséñame la hora actual.', 'time'],
+    ['¿En qué fecha estamos?', 'date'],
+    ['Dime la fecha de hoy, por favor.', 'date'],
+    ['¿Cómo está mi horario de hoy?', 'brief'],
+    ['¿Cómo tengo mi horario hoy?', 'brief'],
+    ['Novo, dime qué tengo en mi agenda para mañana.', 'tomorrow']
+  ])assert.equal(d.interpretHandsFree(text).quick?.kind,kind,text);
+  for(const text of ['¿Qué hora es en Tokio?', 'Dime la fecha de mi vuelo', 'No me digas la hora',
+    'Dime qué día es hoy y abre el navegador', '¿Qué tengo en mi agenda para el jueves?',
+    '¿Es hoy martes?', '¿Cuál es la hora de Uruguay?', 'Dime la hora de mi reunión'])
+    assert.equal(d.interpretHandsFree(text).quick,undefined,text);
+});
+
+test('spoken device settings never resolve to a window or the previous app',()=>{
+  const d=new Dialogue()
+  d.remember({kind:'app',id:'notepad'})
+  for(const text of ['Minimiza la intensidad de las luces', 'Maximiza el brillo',
+    'Novo, minimiza el volumen', 'Restaura la potencia del ventilador'])
+    assert.deepEqual(Object.keys(d.interpretHandsFree(text)),['clarify'],text)
+  assert.deepEqual(d.interpretHandsFree('Cómo tengo que abrir el navegador'),{})
+  assert.equal(d.interpretHandsFree('Minimiza el bloc de notas').command?.action,'minimize')
+})

@@ -50,3 +50,16 @@ test('starting, folding, pausing, resuming and finishing use one clock',t=>{
     assert.equal(State.view,'focus')
   }finally{desk.focus.dispose()}
 })
+
+test('spoken local date uses the current Windows day even when the clock crosses midnight',async t=>{
+  const local=new Date(2026,11,31,23,59,59)
+  t.mock.timers.enable({apis:['Date','setInterval'],now:local.getTime()})
+  const desk=buildFocus({setView(){},collapse(){}})
+  try{
+    const read=()=>desk.quick({kind:'date'},'',()=>true)
+    assert.match(await read(),/31 de diciembre de 2026/)
+    t.mock.timers.tick(2000)
+    assert.match(await read(),/1 de enero de 2027/)
+    assert.equal(await desk.quick({kind:'date'},'',()=>false),'Acción cancelada.')
+  }finally{desk.focus.dispose()}
+})

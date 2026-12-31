@@ -29,4 +29,6 @@ jobs:
       - name: Check Windows file locks, cancellation and overlap
         run: cargo test --release --locked --manifest-path tests/project-work-harness/Cargo.toml --test voice_assets -- --include-ignored --nocapture --test-threads=1
       - name: Voice routing regression checks
-        run: node --import ./tests/setup.mjs --test tests/voice-lab.test.mjs tests/dialogue.test.mjs
+        run: node --import ./tests/setup.mjs --test tests/voice-lab.test.mjs tests/dialogue.test.mjs tests/focus-clock.test.mjs
+      - name: Measure first pass on synthetic Spanish commands
+        run: node --import ./tests/setup.mjs scripts/voice-lab/windows-smoke.mjs
