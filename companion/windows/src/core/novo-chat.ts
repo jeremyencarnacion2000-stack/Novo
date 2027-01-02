@@ -9,7 +9,7 @@ export interface NativeAccountStatus {state:NovoAccountState;authorization:NovoA
 export interface NovoChatModel {id:string;label:string;allowsTwinMode:boolean}
 export interface ConversationSummary {id:string;title:string;updatedAt:string;revision:number}
 export interface AccountConversation extends ConversationSummary {messages:{id:string;role:'user'|'assistant'|'system';content:string;timestamp:string}[]}
-export interface NovoAssistantAction {id:string;requestId:string;type:'task.create';title:string;priority:'low'|'medium'|'high';status:'proposed'|'succeeded'|'rejected'|'expired';revision:number;expiresAt:string;approvedAt:string|null;completedAt:string|null;result:unknown|null}
+export interface NovoAssistantAction {id:string;requestId:string;type:'task.create';title:string;dueDate?:string;priority:'low'|'medium'|'high';status:'proposed'|'succeeded'|'rejected'|'expired';revision:number;expiresAt:string;approvedAt:string|null;completedAt:string|null;result:unknown|null}
 export interface ProjectHint {source:'folder'|'github'|'vercel';name:string;repository?:string;vercelProjectId?:string}
 export interface NovoLocalContext {text:string;folders:string[];matchedFiles:number;projectHints?:ProjectHint[];connections?:{github?:string;vercel?:string;codex?:string}}
 export interface CompanionChatRequest {requestId:string;conversationId:string|null;conversationRevision:number|null;message:string;model:string;twinMode:boolean;localContext?:string;projectHints?:ProjectHint[];localConnections?:NovoLocalContext['connections']}

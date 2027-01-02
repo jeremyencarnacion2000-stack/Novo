@@ -132,7 +132,12 @@ export class Island {
     };
     this.fsm.keepCompact = State.focusPhase === 'running' || State.focusPhase === 'paused';
     let held = false;
+    let reminderPulse = State.lifeReminderPulse;
     State.subscribe(() => {
+      if(reminderPulse !== State.lifeReminderPulse){
+        reminderPulse=State.lifeReminderPulse;
+        if(State.lifeReminder && !State.paused && !State.pendingApproval && !State.voiceSession && !State.voiceCaptureActive && !State.voiceSpeaking && State.focusPhase==='idle')this.fsm.reveal();
+      }
       const keepClock = State.focusPhase === 'running' || State.focusPhase === 'paused';
       if (this.fsm.keepCompact !== keepClock) {
         this.fsm.keepCompact = keepClock;
@@ -777,6 +782,7 @@ export class Island {
         const openClock = this.showClock() && e.button === 0;
         this.fsm.click();
         if (openClock && this.fsm.state === 'home') { this.setView('timer'); return; }
+        if(e.button===0&&this.fsm.state==='home'&&State.lifeReminder&&!State.pendingApproval&&!State.voiceDraftBlocked){State.lifeReminderOpen=true;this.setView('focus');return;}
         if (this.fsm.state === 'home' && !State.pendingApproval &&
             (State.view === 'empty' || (State.view === 'overview' && State.tasks.every(t => t.isIntegration && t.state === 'idle')))) this.setView('focus');
         return;
@@ -1221,7 +1227,7 @@ export class Island {
       const label=this.activity.querySelector('.novo-compact-label')!;
       const status=State.paused?'En pausa':State.pendingApproval?'Revisar permiso':State.voiceSpeaking?'Hablando':
         State.voiceCaptureActive?(State.stateOverride==='thinking'?'Procesando':'Escuchando'):
-        State.voiceDraftBlocked?'Volver al chat':State.focusCountdown||State.focusTask?.name||'Novo';
+        State.voiceDraftBlocked?'Volver al chat':State.focusCountdown||State.lifeReminder||State.focusTask?.name||'Novo';
       if(label.textContent!==status)label.textContent=status;
       this.activity.dataset.active=String(State.voiceSpeaking||State.voiceCaptureActive);
     }

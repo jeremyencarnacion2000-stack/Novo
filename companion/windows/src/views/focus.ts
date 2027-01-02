@@ -2,6 +2,7 @@ import type { QuickHandler } from '../core/quick-command'
 import { Bridge, onEvent } from '../core/bridge'
 import { State } from '../core/state'
 import { Sound } from '../core/sound'
+import { LifeBriefStore, personalDay, reminderFor, describeBrief, localTime } from '../core/life-brief'
 import { readActivity, readPulse } from '../core/github'
 import { byDate, clock, day, fresh, restore, shift, streak, taskDay, timeLeft, toggle,
   type Agenda, type Change, type SystemStatus, type Task, type Transport } from '../core/agenda'
@@ -90,14 +91,53 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
   const panel=h('div',{class:'nf-panel'}), bar=h('div',{class:'nf-bar'})
   focus.append(bar,panel)
   const draft=h('input',{class:'nf-draft',maxlength:180,placeholder:'Nueva tarea para hoy','aria-label':'Nueva tarea para hoy'})
-  let page:'today'|'week'|'all'|'activity'|'media'='today'
+  let page:'brief'|'today'|'week'|'all'|'activity'|'media'='today'
   let timer=fresh(null,25),selected='',owner='',canWrite=false,github=false
   let agenda:Agenda|null=null,system:SystemStatus|null=null,pending:Change|null=null
   let epoch=0,lastLoad=0,lastStatus=0,loading=false,writing=false,reading=false,dead=false
   let error='',notice='',mediaError='',previousGit:unknown
   let interval:ReturnType<typeof setInterval>|undefined
   let unlisten:(()=>void)|undefined
+  let reminderKey='',lifeSeen=new Set<string>()
+  let lifeInterval:ReturnType<typeof setInterval>|undefined
+  const life=new LifeBriefStore({status:()=>Bridge.novoAccountStatus(),fetch:()=>Bridge.novoLifeBrief(),
+    clock:Date.now,paused:()=>State.paused,storage:{
+      getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key),
+    },changed:()=>{if(!dead){refreshReminder();scheduleLife();if(visible()&&page==='brief')render()}}})
+  function refreshReminder(){
+    const brief=life.current()
+    const busy=State.paused||!!State.pendingApproval||State.voiceSpeaking||State.voiceCaptureActive||
+      State.voiceSession||State.voiceDraftBlocked||State.desktopRunning||State.desktopChoiceOpen||State.focusPhase!=='idle'||
+      (State.mode==='expanded'&&State.view==='prompt')
+    const candidate=brief&&life.enabled&&!busy?reminderFor(brief,Date.now()):null
+    const label=candidate?.label??''
+    const changed=State.lifeReminder!==label
+    let pulse=false
+    State.lifeReminder=label
+    if(candidate&&candidate.key!==reminderKey){
+      reminderKey=candidate.key
+      if(!lifeSeen.has(candidate.key)){
+        lifeSeen.add(candidate.key)
+        if(lifeSeen.size>100)lifeSeen.delete(lifeSeen.values().next().value!)
+        ++State.lifeReminderPulse;pulse=true
+      }
+    }else if(!candidate)reminderKey=''
+    if(changed||pulse)State.notify()
+  }
   const visible=()=>State.mode==='expanded'&&(State.view==='focus'||State.view==='glance'||State.view==='timer')
+  const lifeVisible=()=>State.mode==='expanded'&&State.view==='focus'&&page==='brief'
+  function scheduleLife(){
+    if(dead||State.paused||!life.enabledOwner&&!lifeVisible()){
+      clearInterval(lifeInterval);lifeInterval=undefined;return
+    }
+    if(lifeInterval)return
+    lifeInterval=setInterval(()=>{
+      if(dead)return
+      void life.refresh(false,lifeVisible())
+      refreshReminder()
+      scheduleLife()
+    },30_000)
+  }
   const key=()=> 'novo.focus.1.'+(owner||'local')
   const active=()=>timer.end!==null||timer.remaining!==timer.total
   const tasks=()=>agenda?.tasks??[]
@@ -142,6 +182,7 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
   }
   restoreTimer()
   function resetAccount(){
+    life.reset(true);reminderKey='';lifeSeen.clear()
     ++epoch
     agenda=null;owner='';selected='';pending=null;draft.value='';error=notice=''
     lastLoad=0;loading=writing=canWrite=false;timer=fresh(null,25)
@@ -247,18 +288,20 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
     const list=panel.querySelector('.nf-list')
     if(list)list.scrollTop=0
     edit(false);page=dest;render()
+    if(dest==='brief')void life.refresh(true)
+    scheduleLife()
   }
   function renderBar(){
     const m=system?.media
     const tabs=h('div',{class:'nf-tabs'})
-    for(const [id,name] of [['today','Hoy'],['week','7 días'],['all','Foco'],['activity','Actividad']] as const)
+    for(const [id,name] of [['brief','Resumen'],['today','Hoy'],['week','7 días'],['all','Foco'],['activity','Actividad']] as const)
       tabs.append(button(name,name,()=>navigate(id),page===id?'chosen':''))
     const media=button(m?.title||'Multimedia',h('span',{class:'nf-now','data-active':String(!!m?.playing)},
       h('i'),span(m?.title||'Audio'),signalBars()),()=>navigate('media'),'nf-tune'+(page==='media'?' chosen':''))
     const power=system?.battery
     bar.replaceChildren(tabs,media)
     if(power!=null)bar.append(span((system?.charging?'⚡ ':'')+power+'%','nf-power'+(power<=20&&!system?.charging?' low':'')))
-    bar.append(button('Actualizar agenda',svg(ICONS.arrowClockwise,15,{stroke:2}),()=>{void refresh();void readSystem()},'nf-refresh',loading||writing))
+    bar.append(button('Actualizar agenda',svg(ICONS.arrowClockwise,15,{stroke:2}),()=>{void refresh();void readSystem();if(page==='brief')void life.refresh(true)},'nf-refresh',loading||writing))
   }
   function toggleClock(open:boolean){
     timer=toggle(timer)
@@ -301,6 +344,45 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
     return out
   }
   function ring(){return h('div',{class:'nf-ring'},span('','nf-min'))}
+
+  function renderBrief(){
+    const brief=life.current()
+    const wrap=h('div',{class:'nf-life'})
+    if(!brief){
+      wrap.append(h('div',{class:'nf-empty'},life.busy?'Consultando tu contexto…':life.error||'Tu resumen de Novo',
+        button('Consultar resumen','Consultar',()=>void life.refresh(true),'nf-pill',life.busy),
+        button('Conectar cuenta','Cuenta',()=>void Bridge.openSettingsWindow('assistant'),'nf-pill')))
+      return wrap
+    }
+    const date=new Date(),today=personalDay(brief,date)
+    const card=(name:string,lines:Node[],empty:string)=>h('section',{class:'nf-life-card'},
+      span(name,'nf-strong'),...(lines.length?lines:[h('p',{class:'nf-life-empty',text:empty})]))
+    const line=(title:string,detail:string)=>h('div',{class:'nf-life-row'},span(title,'nf-title'),span(detail,'nf-date'))
+    const permission=()=>button('Revisar permisos','Revisar permisos',()=>void Bridge.openSettingsWindow('assistant'),'nf-pill')
+    const opt=button(life.enabled?'Desactivar recordatorios':'Activar recordatorios',life.enabled?'Recordatorios: sí':'Recordatorios: no',
+      ()=>{life.toggle();render()},'nf-pill'+(life.enabled?' nf-primary':''))
+    opt.setAttribute('aria-pressed',String(life.enabled))
+    const header=h('div',{class:'nf-life-head'},h('div',{},span('Tu día','nf-strong'),
+      span(date.toLocaleDateString('es-DO',{weekday:'long',month:'short',day:'numeric'}),'nf-tag')),opt)
+    const grid=h('div',{class:'nf-life-grid'},
+      card('Agenda',today.calendar.filter(e=>e.source!=='school'&&(Date.parse(e.end)>+date||e.allDay)).slice(0,4).map(e=>line(e.title,e.allDay?'Todo el día':localTime(e.start))),brief.calendar===null?'Permiso de calendario necesario.':'Sin más eventos locales hoy.'),
+      card('Universidad',[...today.calendar.filter(e=>e.source==='school').map(e=>line(e.title,'Evaluación')),...today.school.map(t=>line(t.title,t.dueDate&&t.dueDate.slice(0,10)<today.target?'Vencida':'Hoy'))].slice(0,4),
+        brief.school.length?'Hay pendientes en otras fechas.':'Sin pendientes en la lista escolar.'),
+      card('Pendientes',today.tasks.slice(0,4).map(t=>line(t.title,t.dueDate&&t.dueDate.slice(0,10)<today.target?'Vencida':t.scheduledStart?localTime(t.scheduledStart):'Hoy')),'Sin tareas previstas hoy.'),
+      card('Objetivos',brief.goals?.slice(0,3).map(t=>line(t.title,Math.round(t.progress)+'%'+(t.deadline?' · '+t.deadline.slice(0,10):'')))??[],brief.goals===null?'Permiso de objetivos necesario.':'Sin objetivos activos.'))
+    if(brief.recommendations?.length){
+      const rec=brief.recommendations[0]
+      grid.append(h('section',{class:'nf-life-card nf-life-wide'},span('Recomendación guardada','nf-tag'),
+        h('p',{class:'nf-life-copy',text:rec.title+' · '+rec.nextStep})))
+    }
+    const foot=h('div',{class:'nf-life-foot'},span('Actualizado '+localTime(brief.observedAt)+(brief.partial?' · Resumen parcial':'')),
+      button('Hablar con Novo','Hablar con Novo',()=>actions.setView('prompt'),'nf-pill'))
+    if(brief.calendar===null||brief.goals===null||brief.recommendations===null)foot.append(permission())
+    wrap.append(header)
+    if(!brief.proactive)wrap.append(h('p',{class:'nf-life-empty',text:'Los avisos están limitados por tus preferencias de Novo.'}))
+    wrap.append(grid,foot)
+    return wrap
+  }
   function render(){
     if(dead)return
     updateLabel()
@@ -319,7 +401,12 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
         span(notice||error||(upcomingTask?'Sigue · '+upcomingTask.title+' · '+when(upcomingTask,now):'Abrir agenda ›'),'nf-next'))),open,'nf-open')
     glance.replaceChildren(button('Ver foco',ring(),open,'nf-hit'),main,controls(true))
     renderBar()
-    if(page==='media')panel.replaceChildren(mediaCard())
+    if(page==='brief'){
+      const scroll=panel.querySelector('.nf-life-grid')?.scrollTop??0
+      panel.replaceChildren(renderBrief())
+      const grid=panel.querySelector('.nf-life-grid');if(grid)grid.scrollTop=scroll
+    }
+    else if(page==='media')panel.replaceChildren(mediaCard())
     else if(page==='activity'){
       previousGit=State.integrations.integration_github?.data
       panel.replaceChildren(!agenda&&!github?h('div',{class:'nf-empty'},error||'Sincronizando…',
@@ -419,17 +506,21 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
     if(State.view==='timer'&&!active()){actions.setView('focus');return}
     if(Date.now()-lastLoad>60000&&!State.editingAgenda)void refresh()
     if(Date.now()-lastStatus>5000)void readSystem()
+    if(State.lifeReminderOpen&&State.view==='focus'){State.lifeReminderOpen=false;page='brief';void life.refresh(true);render()}
     if(shown!==State.view||page==='activity'&&github&&previousGit!==State.integrations.integration_github?.data){
       shown=State.view;render()
     }
     schedule()
   }
   const unsub=State.subscribe(()=>{
+    if(State.paused&&(life.brief||life.busy))life.reset()
+    refreshReminder()
+    scheduleLife()
     if(!visible())shown=''
     if(State.editingAgenda&&(!visible()||State.view!=='focus'))edit(false)
   })
   function dispose(){
-    dead=true;++epoch;clearInterval(interval);unsub();unlisten?.()
+    dead=true;++epoch;clearInterval(interval);clearInterval(lifeInterval);life.reset();unsub();unlisten?.()
   }
   const quick:QuickHandler=async (cmd,user,valid)=>{
     const now=new Date()
@@ -453,18 +544,25 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
       return {pause:'Reproducción en pausa.',play:'Reproducción reanudada.',next:'Siguiente canción.',previous:'Canción anterior.'}[a]
     }
     if(!user)return 'Conecta tu cuenta de Novo.'
-    if(cmd.kind==='brief'||cmd.kind==='tomorrow'||cmd.kind==='next'){
+    if(cmd.kind==='brief'||cmd.kind==='tomorrow'||cmd.kind==='next'||cmd.kind==='studies'||cmd.kind==='goals'||cmd.kind==='recommendation'){
+      const snapshot=await life.refresh(true)
+      if(!allowed())return 'Acción cancelada.'
+      if(snapshot?.owner===user)return describeBrief(snapshot,cmd.kind,now)
+      if(cmd.kind==='studies'||cmd.kind==='goals'||cmd.kind==='recommendation')return 'No pude verificar ese contexto en Novo.'
+      // Compatibility with previous server versions. The old agenda contains
+      // tasks only; never imply the calendar or school list was checked.
+
       if(loading||writing)return 'La agenda se está actualizando. Inténtalo en un momento.'
       await refresh()
       if(!allowed()||!agenda||owner!==user)return 'No pude verificar tu agenda.'
       const list=cmd.kind==='tomorrow'?byDate(tasks(),'all',now).filter(t=>taskDay(t)===day(shift(now,1))):byDate(tasks(),'today',now)
       if(cmd.kind==='next'){
         const next=byDate(tasks(),'all',now).find(t=>t.scheduledStart&&Date.parse(t.scheduledStart)>now.getTime())
-        return next?'Lo próximo en tu agenda es '+next.title+', '+when(next,now)+'.':'No veo otra tarea con hora programada.'
+        return (next?'La próxima tarea es '+next.title+', '+when(next,now)+'.':'No veo otra tarea con hora programada.')+' Solo pude consultar tus tareas.'
       }
-      if(!list.length)return cmd.kind==='tomorrow'?'No veo tareas para mañana.':'No veo tareas pendientes para hoy.'
+      if(!list.length)return (cmd.kind==='tomorrow'?'No veo tareas para mañana.':'No veo tareas pendientes para hoy.')+' Solo pude consultar tus tareas.'
       const intro=list.length===1?'Veo una tarea pendiente. ':'Veo '+list.length+' tareas pendientes. '
-      return intro+list.slice(0,3).map(t=>t.title+' · '+when(t,now)).join('. ')+'.'
+      return intro+list.slice(0,3).map(t=>t.title+' · '+when(t,now)).join('. ')+'. Solo pude consultar tus tareas.'
     }
     if(owner!==user){
       if(owner||loading||writing)return 'Espera a que se actualice la cuenta.'
@@ -482,5 +580,7 @@ export function buildFocus(actions:ViewActions):{glance:ViewHost;focus:ViewHost;
     return (timer.end?'Foco activo. ':'Foco en pausa. ')+'Quedan '+Math.floor(seconds/60)+' minutos y '+seconds%60+' segundos.'
   }
   if(active()){render();schedule()}
+  if(life.enabledOwner)void life.refresh()
+  scheduleLife()
   return {glance:{el:glance,sync},timer:{el:live,compact,sync},focus:{el:focus,sync,dispose},quick}
 }

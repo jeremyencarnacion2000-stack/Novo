@@ -40,3 +40,33 @@ test('island sends text through Novo only and labels dropped files as unshared',
     finish();await flush();assert.match(view.el.textContent,/interrumpida/i);
   } finally {view.dispose?.();internals.invoke=original;State.droppedFile=null;}
 });
+
+test('dated reminder proposal displays exact day before committing through explicit approval',async()=>{
+  const original=internals.invoke
+  let decisions=0
+  const pending={id:'cmreminder',requestId:'e9d8a6f2-0ca4-45bb-9d60-9007ad9c6bdf',type:'task.create',
+    title:'Entregar práctica',dueDate:'2027-01-03',priority:'medium',status:'proposed',revision:1,
+    expiresAt:'2027-01-03T12:00:00Z',approvedAt:null,completedAt:null,result:null}
+  State.view='prompt';State.droppedFile=null
+  internals.invoke=async(cmd,args)=>{
+    if(cmd==='novo_account_status')return {state:'connected',authorization:{user:{id:'a',displayName:'Demo'},capabilities:{aiChat:true,taskWrite:true,twinRead:true}},revocationPending:false}
+    if(cmd==='novo_chat_models')return [{id:'auto',label:'Automático',allowsTwinMode:false}]
+    if(cmd==='novo_conversations')return []
+    if(cmd==='novo_assistant_actions')return decisions?[]:[pending]
+    if(cmd==='novo_assistant_action_decide'){
+      decisions++;assert.deepEqual(args,{id:pending.id,revision:1,decision:'confirm'})
+      return {...pending,status:'succeeded',revision:3,result:{kind:'task.created',resourceId:'task',dueDate:pending.dueDate}}
+    }
+    return original(cmd,args)
+  }
+  const view=buildPrompt(()=>{})
+  try{
+    await flush();await flush();view.sync()
+    assert.match(view.el.textContent,/Fecha: 2027-01-03/)
+    assert.equal(decisions,0)
+    const approve=[...view.el.walk()].find(e=>e.getAttribute('aria-label')==='Aprobar: Entregar práctica')
+    assert.ok(approve);approve.fire('click');await flush();view.sync()
+    assert.equal(decisions,1)
+    assert.match(view.el.textContent,/Tarea creada en Novo/)
+  }finally{view.dispose?.();internals.invoke=original}
+})

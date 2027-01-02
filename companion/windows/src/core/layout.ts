@@ -73,7 +73,7 @@ export const WAKE_STRIP_W = 240;
 export const WAKE_STRIP_H = 6;
 
 export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
-  focus: { height: 300, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
+  focus: { height: 328, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
   timer: { height: 140, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
   glance: { height: 132, botX: 40, botY: 16, botDiameter: 0, agentMode: "none" },
   overview: { height: 160, botX: 68, botY: null, botDiameter: 58, agentMode: "pills" },

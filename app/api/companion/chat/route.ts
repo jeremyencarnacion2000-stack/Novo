@@ -10,7 +10,7 @@ import {streamNovoChat,parseNovoChatInput,normalizeHistory} from '@/lib/ai/chat-
 import {releaseUserChatLease} from '@/lib/ai/chat-lease'
 import {emailProposalSchema,type EmailProposal} from '@/lib/gmail-message'
 import {prisma} from '@/lib/prisma'
-import {matchAssistantCommand} from '@/lib/assistant/command-catalog'
+import {matchAssistantCommand,validatedLocalDay} from '@/lib/assistant/command-catalog'
 import {prepareAssistantAction} from '@/lib/companion/assistant-actions'
 
 export const maxDuration=180
@@ -39,15 +39,15 @@ export async function POST(request:Request):Promise<Response> {
     if(claim.kind==='replay')return replay(claim.events)
     claimed={userId:actor.userId,requestId:input.requestId}
     const conversation=await getCompanionConversation(actor.userId,claim.conversationId)
-    const command=matchAssistantCommand(input.message)
+    const command=matchAssistantCommand(input.message,validatedLocalDay(request.headers.get('X-Novo-Local-Date')))
     if(command){
       let text:string
       if(command.type==='task.create'){
-        await prepareAssistantAction(actor,deviceId!,input.requestId,{type:'task.create',title:command.title})
-        text=`Te propongo crear la tarea «${command.title}». Revísala y pulsa «Aprobar» aquí en el Companion para guardarla.`
+        await prepareAssistantAction(actor,deviceId!,input.requestId,{type:'task.create',title:command.title,...(command.dueDate?{dueDate:command.dueDate}:{})})
+        text=`Te propongo crear la tarea «${command.title}»${command.dueDate?' para el '+command.dueDate:''}. Revísala y pulsa «Aprobar» aquí en el Companion para guardarla.`
       }else if(command.type==='task.list'){
         if(!actor.scopes.has('tasks:read'))throw new CompanionError(403,'permission_required')
-        const tasks=await prisma.task.findMany({where:{userId:actor.userId,status:{in:['todo','in-progress']}},
+        const tasks=await prisma.task.findMany({where:{userId:actor.userId,archivedAt:null,status:{in:['todo','in-progress']}},
           orderBy:[{priority:'desc'},{updatedAt:'desc'}],take:5,select:{title:true,status:true,priority:true,dueDate:true}})
         text=tasks.length?`Entre tus tareas pendientes: ${tasks.map(task=>task.title).join('; ')}.`:'No tienes tareas pendientes.'
       }else{

@@ -138,3 +138,19 @@
 .nf-mini-time {color:var(--dial);font-size:16px;letter-spacing:-.35px;margin-left:auto}
 .novo-compact.show-clock.clock-alone {right:28px}
 .novo-compact.show-clock .nf-mini {pointer-events:auto;cursor:pointer}
+
+/* Compact, distinct personal briefing. No decorative copy or forced pop-up. */
+.nf .nf-tabs button {padding-inline:8px}
+.nf-life {width:100%;min-height:0;display:flex;flex-direction:column;gap:7px}
+.nf-life-head,.nf-life-foot {display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none}
+.nf-life-head>div {display:flex;align-items:baseline;gap:9px;min-width:0}
+.nf-life-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;overflow:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:#444449 transparent}
+.nf-life-card {min-width:0;display:flex;flex-direction:column;font-size:11px;background:#17191a;border:1px solid #26292a;border-radius:12px;padding:7px;gap:4px}
+.nf-life-wide {grid-column:1/-1}
+.nf-life-row {display:flex;gap:5px;align-items:center;justify-content:space-between;min-width:0}
+.nf-life-row .nf-title {flex:1;color:#eee}
+.nf-life-row .nf-date {flex:none;font-size:10px}
+.nf-life-empty,.nf-life-copy {color:#aeb5b1;font:inherit;white-space:normal;overflow-wrap:anywhere;margin:0}
+.nf-life-copy {color:#e3e9e6}
+.nf-life-foot {font-size:10px}
+.nf-life-foot .nf-pill {flex:none}

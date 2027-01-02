@@ -2,7 +2,7 @@ name: Novo application checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/novo-voice-evaluation]
   workflow_dispatch:
 permissions:
   contents: read

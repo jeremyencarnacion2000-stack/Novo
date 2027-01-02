@@ -5,6 +5,7 @@ jest.mock('@/lib/companion/auth',()=>({
     constructor(public status:number, public code:string){super(code);this.name='CompanionError'}
   },
 }))
+jest.mock('@/lib/companion/assistant-actions',()=>({prepareAssistantAction:jest.fn()}))
 jest.mock('@/lib/companion/devices',()=>({requireActiveCompanionDevice:jest.fn()}))
 jest.mock('@/lib/companion/chat-turns',()=>({claimCompanionTurn:jest.fn(),finishCompanionTurn:jest.fn(),failCompanionTurn:jest.fn().mockResolvedValue(undefined),cancelCompanionTurn:jest.fn().mockResolvedValue(undefined)}))
 jest.mock('@/lib/companion/conversations',()=>({getCompanionConversation:jest.fn().mockResolvedValue({messages:[]})}))
@@ -16,6 +17,7 @@ jest.mock('@/lib/ai/chat-service',()=>({
 jest.mock('@/lib/ai/chat-catalog',()=>({assertNovoChatModelAllowed:jest.fn()}))
 jest.mock('@/lib/ai/chat-lease',()=>({releaseUserChatLease:jest.fn().mockResolvedValue(undefined)}))
 import {POST} from './route'
+import {prepareAssistantAction} from '@/lib/companion/assistant-actions'
 import {requireCompanionOAuth,CompanionError} from '@/lib/companion/auth'
 import {claimCompanionTurn,finishCompanionTurn,failCompanionTurn} from '@/lib/companion/chat-turns'
 import {streamNovoChat} from '@/lib/ai/chat-service'
@@ -93,4 +95,14 @@ it('rejects client history, disabled feature and oversized actual payload before
   expect((await POST(request({message:'x'.repeat(200000)}))).status).toBe(413)
   delete process.env.NOVO_COMPANION_CHAT_ENABLED
   expect((await POST(request())).status).toBe(503);expect(claimCompanionTurn).not.toHaveBeenCalled()
+})
+
+
+it('constructs a bounded dated proposal without calling a model or creating a task',async()=>{
+  const input=request({message:'Recuérdame estudiar el 2027-01-03'})
+  const response=await POST(input)
+  const output=await response.text()
+  expect(output).toContain('2027-01-03')
+  expect(prepareAssistantAction).toHaveBeenCalledWith(actor,'42d1c6e8-c24a-42b4-80ab-20fb318496c9',requestId,{type:'task.create',title:'estudiar',dueDate:'2027-01-03'})
+  expect(streamNovoChat).not.toHaveBeenCalled()
 })

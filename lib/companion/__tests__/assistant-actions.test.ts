@@ -66,3 +66,24 @@ it('recovers only the active device’s pending proposals',async()=>{
   await expect(listPendingAssistantActions(actor,deviceId)).resolves.toHaveLength(1)
   expect(prisma.assistantActionRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({userId:'owner',deviceId,status:'proposed'})}))
 })
+
+
+it('persists the exact date displayed for approval and does not write before approval',async()=>{
+  const dueDate='2026-11-03'
+  const dated={...operation,dueDate}
+  const row={...proposed,operation:dated,fingerprint:createHash('sha256').update(JSON.stringify(dated)).digest('hex')}
+  tx.assistantActionRequest.create.mockResolvedValue(row)
+  ;(prisma.assistantActionRequest.findFirst as jest.Mock).mockResolvedValue(row)
+  const action=await prepareAssistantAction(actor,deviceId,requestId,dated,new Date('2026-11-02T12:00:00Z'))
+  expect(action.dueDate).toBe(dueDate)
+  expect(tx.task.create).not.toHaveBeenCalled()
+  tx.assistantActionRequest.findFirst.mockResolvedValue(row)
+  ;(prisma.assistantActionRequest.findFirst as jest.Mock).mockResolvedValue({...row,status:'succeeded',revision:3,
+    approvedAt:new Date('2026-11-02T12:01:00Z'),completedAt:new Date('2026-11-02T12:01:00Z'),
+    result:{kind:'task.created',resourceId:'task-1',title:operation.title,priority:'medium',dueDate}})
+  const result=await decideAssistantAction(actor,deviceId,row.id,{revision:1,decision:'confirm'},new Date('2026-11-02T12:01:00Z'))
+  expect(tx.task.create).toHaveBeenCalledWith({data:expect.objectContaining({userId:'owner',dueDate})})
+  expect(result.dueDate).toBe(dueDate)
+  expect(result.result).toMatchObject({dueDate})
+  await expect(prepareAssistantAction(actor,deviceId,requestId,{...dated,dueDate:'2026-02-31'})).rejects.toMatchObject({status:400})
+})

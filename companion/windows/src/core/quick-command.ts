@@ -1,6 +1,6 @@
 import type { Transport } from './agenda'
 
-export type QuickCommand = { kind:'time'|'date'|'battery'|'brief'|'tomorrow'|'next'|'pause'|'resume'|'remaining' }
+export type QuickCommand = { kind:'time'|'date'|'battery'|'brief'|'tomorrow'|'next'|'studies'|'goals'|'recommendation'|'pause'|'resume'|'remaining' }
   | { kind:'media'; action:Transport }
   | { kind:'focus'; minutes?:number }
 export type QuickHandler = (command:QuickCommand,user:string,valid:()=>boolean)=>Promise<string>
@@ -18,6 +18,9 @@ export function quickCommand(text:string):QuickCommand|null{
   if(/^(?:que (?:dia|fecha) es(?: hoy)?|(?:cual es )?la fecha(?: actual| (?:de )?hoy)?|en que fecha estamos|a que dia estamos)$/.test(question))return {kind:'date'}
   if(/^(?:que tengo en mi agenda(?: para)?|como (?:esta|tengo) (?:mi|el) horario(?: de)?|(?:mi|la) agenda (?:de|para)) hoy$/.test(question))return {kind:'brief'}
   if(/^(?:que tengo en mi agenda(?: para)?|(?:mi|la) agenda (?:de|para)) manana$/.test(question))return {kind:'tomorrow'}
+  if(/^(?:que tengo (?:pendiente )?(?:de la universidad|para la universidad|de estudios)|(?:mis |las )?tareas (?:de la universidad|academicas)|pendientes academicos)$/.test(question))return {kind:'studies'}
+  if(/^(?:cuales son mis objetivos(?: activos)?|mis objetivos activos|mis metas activas)$/.test(question))return {kind:'goals'}
+  if(/^(?:cual es mi (?:ultima|proxima) recomendacion|mi recomendacion mas reciente)$/.test(question))return {kind:'recommendation'}
   if(/^(cuanta bateria (queda|tengo|me queda)|nivel de bateria|como va la bateria)$/.test(s))return {kind:'battery'}
   if(/^(que tengo hoy|resumen de hoy|dame (el |mi )?resumen del dia|que tengo para hoy)$/.test(s))return {kind:'brief'}
   if(/^(que sigue en mi agenda|cual es mi (proxima|siguiente) tarea|que tengo despues)$/.test(s))return {kind:'next'}

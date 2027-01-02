@@ -6,9 +6,9 @@ import {emitTwinSignal} from '@/lib/twin-signal'
 import {CompanionError,type CompanionOAuthPrincipal} from './auth'
 import {requireActiveCompanionDevice} from './devices'
 
-const taskCreateSchema=z.object({type:z.literal('task.create'),title:z.string().trim().min(1).max(180),priority:z.enum(['low','medium','high']).default('medium')}).strict()
+const taskCreateSchema=z.object({type:z.literal('task.create'),title:z.string().trim().min(1).max(180),priority:z.enum(['low','medium','high']).default('medium'),dueDate:z.string().date().optional()}).strict()
 const decisionSchema=z.object({revision:z.number().int().positive(),decision:z.enum(['confirm','deny'])}).strict()
-const actionResultSchema=z.object({kind:z.literal('task.created'),resourceId:z.string().min(1).max(64),title:z.string().min(1).max(180),priority:z.enum(['low','medium','high'])}).strict().nullable()
+const actionResultSchema=z.object({kind:z.literal('task.created'),resourceId:z.string().min(1).max(64),title:z.string().min(1).max(180),priority:z.enum(['low','medium','high']),dueDate:z.string().date().optional()}).strict().nullable()
 const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
 type AssistantTaskOperation=z.infer<typeof taskCreateSchema>
 
@@ -20,7 +20,7 @@ function actionView(row:{id:string;requestId:string;operation:Prisma.JsonValue;s
   const result=actionResultSchema.safeParse(row.result)
   if(!operation.success||!result.success||!['proposed','succeeded','rejected','expired'].includes(row.status)||!Number.isSafeInteger(row.revision)||row.revision<1)
     throw new CompanionError(503,'authorization_unavailable')
-  return {id:row.id,requestId:row.requestId,type:operation.data.type,title:operation.data.title,priority:operation.data.priority,
+  return {id:row.id,requestId:row.requestId,type:operation.data.type,title:operation.data.title,priority:operation.data.priority,...(operation.data.dueDate?{dueDate:operation.data.dueDate}:{}),
     status:row.status as 'proposed'|'succeeded'|'rejected'|'expired',revision:row.revision,expiresAt:row.expiresAt.toISOString(),approvedAt:row.approvedAt?.toISOString()??null,
     completedAt:row.completedAt?.toISOString()??null,result:result.data}
 }
@@ -113,9 +113,9 @@ export async function decideAssistantAction(actor:CompanionOAuthPrincipal,device
     if(!claimed.count)throw new CompanionError(409,'revision_conflict')
     const idempotencyKey=`assistant:${row.requestId}`
     await tx.mutationRequest.create({data:{userId:actor.userId,scope:'task_create',idempotencyKey,fingerprint:row.fingerprint,resourceType:'task',resourceId:'pending'}})
-    const task=await tx.task.create({data:{userId:actor.userId,title:operation.data.title,status:'todo',priority:operation.data.priority,tags:'[]'}})
+    const task=await tx.task.create({data:{userId:actor.userId,title:operation.data.title,status:'todo',priority:operation.data.priority,tags:'[]',...(operation.data.dueDate?{dueDate:operation.data.dueDate}:{})}})
     await tx.mutationRequest.update({where:{userId_scope_idempotencyKey:{userId:actor.userId,scope:'task_create',idempotencyKey}},data:{resourceId:task.id}})
-    const result={kind:'task.created',resourceId:task.id,title:task.title,priority:task.priority}
+    const result={kind:'task.created',resourceId:task.id,title:task.title,priority:task.priority,...(operation.data.dueDate?{dueDate:operation.data.dueDate}:{})}
     const updated=await tx.assistantActionRequest.updateMany({where:{id,userId:actor.userId,deviceId,status:'proposed',revision:row.revision+1},data:{status:'succeeded',completedAt:now,result:result as Prisma.InputJsonValue,revision:{increment:1}}})
     if(!updated.count)throw new CompanionError(409,'revision_conflict')
     await audit(tx,actor,row.id,row.requestId,'confirmed','succeeded')

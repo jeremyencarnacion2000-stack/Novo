@@ -235,6 +235,9 @@ class AppState {
   voiceDraftBlocked = false;
   editingAgenda = false;
   focusCountdown = '';
+  lifeReminder = '';
+  lifeReminderPulse = 0;
+  lifeReminderOpen = false;
   focusPhase: 'idle' | 'running' | 'paused' | 'done' = 'idle';
   voiceCaptureActive = false;
 

@@ -613,6 +613,7 @@ function buildAccountPrompt(onHeightChange: () => void, quick?:QuickHandler): Vi
     for(const action of state.assistantActions){
       const card=h('section',{class:`novo-action-card ${action.status}`,'aria-label':`Acción de Novo: ${action.title}`});
       card.append(h('div',{class:'novo-action-title',text:action.title}),h('div',{class:'novo-action-description',text:action.status==='proposed'?'Novo propone crear esta tarea.':action.status==='succeeded'?'Tarea creada en Novo.':action.status==='rejected'?'No se creó la tarea.':'La propuesta venció sin cambios.'}));
+      if(action.dueDate)card.append(h('div',{class:'novo-action-description',text:'Fecha: '+action.dueDate}));
       if(action.status==='proposed'){
         const controls=h('div',{class:'novo-action-controls'});
         for(const [decision,label] of [['confirm','Aprobar'],['deny','Ahora no']] as const){

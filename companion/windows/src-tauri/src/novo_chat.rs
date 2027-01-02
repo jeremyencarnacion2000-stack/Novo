@@ -135,7 +135,8 @@ async fn account_post<T: serde::de::DeserializeOwned>(
 #[derive(Debug,Clone,Serialize,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct AssistantAction {
-    pub id:String,pub request_id:String,pub r#type:String,pub title:String,pub priority:String,pub status:String,
+    pub id:String,pub request_id:String,pub r#type:String,pub title:String,pub priority:String,
+    #[serde(default,skip_serializing_if="Option::is_none")] pub due_date:Option<String>,pub status:String,
     pub revision:u64,pub expires_at:chrono::DateTime<chrono::Utc>,pub approved_at:Option<chrono::DateTime<chrono::Utc>>,
     pub completed_at:Option<chrono::DateTime<chrono::Utc>>,pub result:Option<serde_json::Value>,
 }
@@ -145,6 +146,7 @@ impl AssistantAction {
             ||uuid::Uuid::parse_str(&self.request_id).is_err()||self.r#type!="task.create"
             ||self.title.trim().is_empty()||self.title.chars().count()>180
             ||!["low","medium","high"].contains(&self.priority.as_str())
+            ||self.due_date.as_ref().is_some_and(|date|date.len()!=10||chrono::NaiveDate::parse_from_str(date,"%Y-%m-%d").is_err())
             ||!["proposed","succeeded","rejected","expired"].contains(&self.status.as_str())||self.revision==0
         {return Err(SafeError::new("unavailable"))} Ok(())
     }
@@ -295,6 +297,7 @@ pub async fn novo_chat_start(
             .post(format!("{}/api/companion/chat", access.origin))
             .bearer_auth(&access.token)
             .header("X-Novo-Device-Id", &access.device_id)
+            .header("X-Novo-Local-Date", chrono::Local::now().format("%Y-%m-%d").to_string())
             .json(&input);
         let mut response = until_cancel(request.send(), &mut ticket.cancelled)
             .await?
@@ -641,4 +644,27 @@ pub async fn novo_agenda_change(
         return Err(SafeError::new("permission_required"));
     }
     account_post(&shared, AGENDA, &input, 2048).await
+}
+
+/// Bounded read-only personal brief. No writes or external providers.
+#[tauri::command]
+pub async fn novo_life_brief(
+    window: tauri::WebviewWindow,
+    shared: State<'_, Shared>,
+) -> Result<serde_json::Value, SafeError> {
+    if window.label() != "island" {
+        return Err(SafeError::new("permission_required"));
+    }
+    let allowed = || {
+        if shared.settings.lock().unwrap_or_else(|e| e.into_inner()).companion_capture_paused {
+            return false;
+        }
+        #[cfg(windows)]
+        if !crate::voice::session_unlocked() { return false; }
+        true
+    };
+    if !allowed() { return Err(SafeError::new("cancelled")); }
+    let result = account_get(&shared, &["api", "companion", "life-brief"], 192 * 1024).await?;
+    if !allowed() { return Err(SafeError::new("cancelled")); }
+    Ok(result)
 }

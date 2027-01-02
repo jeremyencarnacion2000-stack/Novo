@@ -51,6 +51,7 @@ async function main() {
   const setPaused = (on: boolean) => {
     if (State.paused === on) return;
     State.paused = on;
+    State.notify();
     void Bridge.setPaused(on);
   };
 

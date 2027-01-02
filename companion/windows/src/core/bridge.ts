@@ -120,6 +120,7 @@ export const Bridge = {
   desktopElementAction: (elementId:string,action:'point'|'focus'|'toggle'|'select'|'invoke'|'set-text',requestId:string,text?:string) => callOrThrow<void>('desktop_element_action',{elementId,action,requestId,text:text??null}),
   desktopWindowAction: (windowId:string,action:'focus'|'minimize'|'maximize'|'restore',requestId?:string) => callOrThrow<void>('desktop_window_action',{windowId,action,requestId:requestId??null}),
   novoAgenda: () => novoCall<Agenda>("novo_agenda"),
+  novoLifeBrief: () => novoCall<unknown>("novo_life_brief"),
   changeAgenda: (input:Change) => novoCall<{id:string}>("novo_agenda_change",{input}),
   islandStatus: () => callOrThrow<SystemStatus>("island_status"),
   mediaControl: (source:string,action:Transport) => callOrThrow<boolean>("media_control",{source,action}),

@@ -765,6 +765,7 @@ pub fn run() {
             novo_chat::novo_chat_cancel,
             novo_chat::novo_assistant_actions,
             novo_chat::novo_agenda,
+            novo_chat::novo_life_brief,
             novo_chat::novo_agenda_change,
             island_status::island_status,
             island_status::media_control,
